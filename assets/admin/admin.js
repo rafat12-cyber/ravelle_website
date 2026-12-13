@@ -2890,6 +2890,10 @@
               <small>Kept on your server only, never shown on the website.${c.capiTokenSet ? ` <a href="#" id="capiClear">Remove token</a>` : ""}</small></label></div>
           <div class="row row--2">
             <label class="field"><span>Test event code (only while testing)</span><input class="input" name="capiTest" value="${esc(c.capiTest || "")}" placeholder="TEST12345"><small>From Events Manager › Test events. Clear it when you're done, or real events stay in test mode.</small></label>
+            <label class="field"><span>Send "Purchase" to Meta</span><select class="input" name="purchaseWhen">
+                <option value="confirmed"${c.purchaseWhen !== "placed" ? " selected" : ""}>When the order is confirmed (recommended)</option>
+                <option value="placed"${c.purchaseWhen === "placed" ? " selected" : ""}>As soon as the order is placed</option></select>
+              <small>"Confirmed" keeps fake and cancelled cash-on-delivery orders out of Meta, so your ads look for real buyers. Meta gets the sale when you set an order to Confirmed, Processing or Shipped (or it's paid online), up to 7 days after it was placed. New orders show in Meta as "OrderPlaced".</small></label>
             <div class="field"><span>Check the connection</span><div class="flex"><button class="btn btn--ghost btn--sm" type="button" data-test="meta">Send a test event to Meta</button></div><div id="metaStatus">${status(c.capiStatus, c.capiTokenSet ? "No server events sent yet." : "Add the token to turn on server events.")}</div></div></div>
           <details class="trk__guide"><summary>Step-by-step: set up the Pixel and Conversions API</summary>
             <h3>1. Create the Pixel</h3>${steps([
@@ -3006,7 +3010,7 @@
     });
     form.onsubmit = async (e) => {
       e.preventDefault();
-      const f = e.target, code = { pixelId: f.pixelId.value.trim(), capiTest: f.capiTest.value.trim(), gaId: f.gaId.value.trim(), head: f.head.value, bodyEnd: f.bodyEnd.value };
+      const f = e.target, code = { pixelId: f.pixelId.value.trim(), capiTest: f.capiTest.value.trim(), purchaseWhen: f.purchaseWhen.value, gaId: f.gaId.value.trim(), head: f.head.value, bodyEnd: f.bodyEnd.value };
       if (f.capiToken.value.trim()) code.capiToken = f.capiToken.value.trim();
       if (f.gaSecret.value.trim()) code.gaSecret = f.gaSecret.value.trim();
       if (form.dataset.capiClear) code.capiTokenClear = true;

@@ -2414,9 +2414,11 @@
       } else if (type === "purchase" && info.order) {
         var o = info.order, skuOf = function (l) { return (BY_ID[l.productId] || {}).sku || l.sku; };
         // The order number is the event ID, the same one the server sends to the Conversions API
-        if (fb) fb("track", "Purchase", { content_ids: o.items.map(skuOf), content_type: "product",
+        // "Confirmed" mode: the server sends Purchase once the order is confirmed; the browser only says an order was placed
+        var placedOnly = (S.settings.code || {}).purchaseWhen !== "placed";
+        if (fb) fb(placedOnly ? "trackCustom" : "track", placedOnly ? "OrderPlaced" : "Purchase", { content_ids: o.items.map(skuOf), content_type: "product",
           contents: o.items.map(function (l) { return { id: skuOf(l), quantity: l.qty, item_price: l.price }; }),
-          num_items: o.items.reduce(function (s, l) { return s + l.qty; }, 0), value: o.total, currency: "BDT", order_id: o.number }, { eventID: o.number });
+          num_items: o.items.reduce(function (s, l) { return s + l.qty; }, 0), value: o.total, currency: "BDT", order_id: o.number }, { eventID: placedOnly ? "op." + o.number : o.number });
         if (ga) ga("event", "purchase", { transaction_id: o.number, currency: "BDT", value: o.total, shipping: o.shipping || 0, coupon: o.coupon || undefined,
           items: o.items.map(function (l) { return { item_id: skuOf(l), item_name: l.name, item_variant: l.color, price: l.price, quantity: l.qty }; }) });
       }
