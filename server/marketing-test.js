@@ -209,6 +209,53 @@ async function main() {
   assert.equal(graphCalls[0].body.requests.length, r.body.sent);
   console.log("✓ Meta catalog: edits and deletes pushed within seconds, send-all works");
 
+  // --- Conversions API: Purchase only once an order is confirmed (fake COD orders never count) -------
+  r = await call("PUT", "/api/settings", { settings: { code: { pixelId: "111222333444555", capiToken: "EAAcapi" } } }, token);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await call("GET", "/api/settings", null, token);
+  assert.equal(r.body.settings.code.purchaseWhen, "confirmed", "confirmed is the default");
+  assert.equal((await call("GET", "/api/store")).body.settings.code.purchaseWhen, "confirmed", "the shop page knows the mode");
+  var capiCalls = function () { return graphCalls.filter(function (c) { return /\/111222333444555\/events\?access_token=EAAcapi$/.test(c.url); }).map(function (c) { return c.body.data[0]; }); };
+  var meta = { fbp: "fb.1.1700000000000.123456", fbc: "fb.1.1700000000000.IwAR_click", url: "https://shop.example/checkout", sid: "v_abc" };
+  var buy = function (who) {
+    return call("POST", "/api/orders", { customer: { name: who, phone: "01812345678", address: "House 9, Road 3, Mirpur", city: "Dhaka" },
+      items: [line(tee, 1)], zone: zone, paymentMethod: "cod", agree: true, meta: meta }, null, { "User-Agent": "Mozilla/5.0 (Linux; Android 14) Shopper" });
+  };
+  graphCalls = [];
+  var real = (await buy("Real Buyer")).body.order, fake = (await buy("Fake Buyer")).body.order;
+  await wait(400);
+  var ev = capiCalls();
+  assert.equal(ev.filter(function (e) { return e.event_name === "Purchase"; }).length, 0, "no Purchase when an order is only placed");
+  assert.deepEqual(ev.filter(function (e) { return e.event_name === "OrderPlaced"; }).map(function (e) { return e.event_id; }).sort(), ["op." + real.number, "op." + fake.number].sort());
+  graphCalls = [];
+  await call("PATCH", "/api/orders/" + fake.number, { status: "cancelled" }, token);
+  await call("PATCH", "/api/orders/" + real.number, { status: "confirmed" }, token);
+  await call("PATCH", "/api/orders/" + real.number, { status: "shipped" }, token);
+  await wait(400);
+  ev = capiCalls();
+  assert.equal(ev.length, 1, "exactly one Purchase: the confirmed order, once");
+  assert.equal(ev[0].event_name, "Purchase"); assert.equal(ev[0].event_id, real.number);
+  assert.equal(ev[0].custom_data.value, real.total);
+  var ud = ev[0].user_data;
+  assert.equal(ud.fbp, meta.fbp); assert.equal(ud.fbc, meta.fbc, "the ad click id saved at checkout goes with the later Purchase");
+  assert.equal(ud.client_user_agent, "Mozilla/5.0 (Linux; Android 14) Shopper", "the shopper's browser, not the admin's");
+  assert.ok(ud.ph && ud.fn && ud.client_ip_address, "phone, name and IP for matching");
+  r = await call("GET", "/api/orders/" + real.number, null, token);
+  assert.ok(r.body.order.metaPurchaseAt, "the order remembers Purchase was sent");
+  assert.equal((await call("POST", "/api/orders/track", { number: real.number, phone: "01812345678" })).body.order.metaCtx, undefined, "shopper IP not shown on the public order page");
+  // "Placed" mode keeps the old behaviour
+  await call("PUT", "/api/settings", { settings: { code: { purchaseWhen: "placed" } } }, token);
+  graphCalls = [];
+  var quick = (await buy("Quick Buyer")).body.order;
+  await wait(400);
+  ev = capiCalls();
+  assert.deepEqual(ev.map(function (e) { return e.event_name + ":" + e.event_id; }), ["Purchase:" + quick.number]);
+  await call("PATCH", "/api/orders/" + quick.number, { status: "confirmed" }, token);
+  await wait(300);
+  assert.equal(capiCalls().length, 1, "no second Purchase on confirm");
+  await call("PUT", "/api/settings", { settings: { code: { purchaseWhen: "confirmed", capiTokenClear: true } } }, token);
+  console.log("✓ Conversions API: Purchase sent once, only when an order is confirmed, with the shopper's click id");
+
   // --- Bulk edit ------------------------------------------------------------------------------------
   r = await call("GET", "/api/products/" + tee.id, null, token);
   var full = r.body.product, v0 = full.variants[0], v1 = full.variants[1];
