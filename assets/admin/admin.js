@@ -19,8 +19,10 @@
     if (s < 86400) return Math.floor(s / 3600) + " h ago";
     return Math.floor(s / 86400) + " d ago";
   };
-  // "Mark as fake order" on Cancel: the IP the order came from can't order again (Orders › Blocked to undo)
-  const fakeBox = (orders) => { const ips = orders.filter((o) => o.ip && !o.fake); return `<label class="check"><input type="checkbox" name="fake"${ips.length ? "" : " disabled"}> <span><b>Mark as fake order</b>: block ${ips.length ? (orders.length === 1 ? "IP " + esc(ips[0].ip) : "the IP addresses these orders came from") : "the IP"} from ordering again${ips.length ? "" : ` <small class="muted">(${orders.length === 1 && orders[0].fake ? "already marked fake" : "no IP was saved for this order: it was placed before IP tracking"})</small>`}</span></label>`; };
+  // "Mark as fake order" on Cancel: blocks the device the order came from (Orders › Blocked to undo)
+  const fakeBox = (orders) => `<label class="check"><input type="checkbox" name="fake"> <span><b>Mark as fake order</b>: block ${orders.length > 1 ? "these customers' devices" : "this customer's device"} from ordering again, and warn me about new orders with the same name or address</span></label>`;
+  // A warning on orders that look like an order marked as fake
+  const suspectNote = (sus) => sus && sus.length ? `<span class="pill pill--pending" title="${esc(sus.map((x) => x.number + ": same " + x.why.join(" and ")).join("; "))}">Like fake ${esc(sus[0].number)}</span>` : "";
   const human = (k) => String(k).replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ (\d)$/, " $1");
   const optText = (o) => Object.keys(o || {}).map((k) => o[k]).join(" / ");
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -478,7 +480,7 @@
   function ordersTable(list, courier) {
     if (!list.length) return `<p class="empty">No orders yet.</p>`;
     return `<div class="table-wrap"><table class="t${courier ? " t--tight" : ""}"><thead><tr>${courier ? `<th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th>` : ""}<th>Order</th><th>Date</th><th>Customer</th><th>Status</th><th>Payment</th>${courier ? "<th>Pathao</th><th>Pathao ID</th>" : ""}<th class="right">Items</th><th class="right">Total</th>${courier ? `<th class="right">Actions</th>` : ""}</tr></thead><tbody>${list.map((o) => `
-      <tr class="is-link" data-href="#/orders/${esc(o.number)}">${courier ? `<td data-stop><input type="checkbox" data-sel="${esc(o.number)}" aria-label="Select ${esc(o.number)}"></td>` : ""}<td class="nowrap"><b>${esc(o.number)}</b> <button class="peek" type="button" data-peek="${esc(o.number)}" title="Quick view" aria-label="Quick view ${esc(o.number)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button></td><td class="nowrap">${dateTime(o.createdAt)}</td><td>${esc(o.customer.name)}<br><small class="muted">${esc(o.customer.phone)}</small></td>
+      <tr class="is-link" data-href="#/orders/${esc(o.number)}">${courier ? `<td data-stop><input type="checkbox" data-sel="${esc(o.number)}" aria-label="Select ${esc(o.number)}"></td>` : ""}<td class="nowrap"><b>${esc(o.number)}</b> <button class="peek" type="button" data-peek="${esc(o.number)}" title="Quick view" aria-label="Quick view ${esc(o.number)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button></td><td class="nowrap">${dateTime(o.createdAt)}</td><td>${esc(o.customer.name)} ${o.fake ? `<span class="pill pill--cancelled">Fake</span>` : suspectNote(o.suspect)}<br><small class="muted">${esc(o.customer.phone)}</small></td>
       <td>${pill(o.status)}</td><td>${pill(o.paymentStatus)}<br><small class="muted">${esc(PAY_LABEL[o.paymentMethod] || o.paymentMethod)}</small></td>${courier ? pathaoCell(o) + pathaoIdCell(o) : ""}<td class="right num">${o.itemCount}</td><td class="right num"><b>${taka(o.total)}</b></td>${courier ? `<td class="right">${rowActions(o)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
 
@@ -536,26 +538,20 @@
         <label class="flex small muted">From <input class="input input--sm" type="date" id="ordFrom"></label><label class="flex small muted">To <input class="input input--sm" type="date" id="ordTo"></label></div>
       <div class="card card--flush" id="ordList"><p class="empty">Loading…</p></div>`;
     let all = [], trash = [], blocked = [];
-    // Blocked tab: IP addresses that can't place orders (added by "Mark as fake order" on Cancel, or by hand)
+    // Blocked tab: devices that can't place orders, added by "Mark as fake order" on Cancel
     const drawBlocked = () => {
-      $("#ordList").innerHTML = `<form class="flex" id="blkAdd" style="margin-bottom:14px;gap:8px;flex-wrap:wrap"><input class="input" name="ip" placeholder="IP address, like 103.120.45.67" style="max-width:260px" required><input class="input" name="note" placeholder="Note (optional)" maxlength="200" style="max-width:260px"><button class="btn btn--dark btn--sm" type="submit">Block IP</button></form>
-        <p class="muted small" style="margin:0 0 12px">People on these IP addresses see "Sorry, we couldn't take this order online" at checkout. The rest of the website still works for them. Mobile data IPs can be shared by many people, so unblock an IP if a real customer can't order.</p>` +
-        (blocked.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>IP address</th><th>From order</th><th>Blocked</th><th>Orders from this IP</th><th></th></tr></thead><tbody>${blocked.map((x) => `
-        <tr><td class="nowrap"><b>${esc(x.ip)}</b>${x.note ? `<br><small class="muted">${esc(x.note)}</small>` : ""}</td><td>${x.order ? `<a href="#/orders/${esc(x.order)}">${esc(x.order)}</a><br><small class="muted">${esc(x.name || "")} ${esc(x.phone || "")}</small>` : `<span class="muted">Added by hand</span>`}</td>
-        <td class="nowrap">${dateTime(x.at)}${x.by ? ` · ${esc(x.by)}` : ""}</td><td>${x.orders || 0}</td><td class="right"><button class="btn btn--ghost btn--sm" type="button" data-unblock="${esc(x.ip)}">Unblock</button></td></tr>`).join("")}</tbody></table></div>`
-        : `<p class="empty">No blocked IPs. When you cancel an order, tick "Mark as fake order" to block the IP it came from.</p>`);
-      $("#blkAdd").onsubmit = async (e) => {
-        e.preventDefault();
-        const f = formData(e.target);
-        try { await api("POST", "/api/blocked", { ip: f.ip.trim(), note: f.note }); toast("IP blocked"); load(); } catch (err) { fail(err); }
-      };
+      $("#ordList").innerHTML = `<p class="muted small" style="margin:0 0 12px">A blocked device sees "Sorry, we couldn't take this order online" at checkout; the rest of the website still works. New orders with the same name or address as a fake order show a yellow "Like fake" warning in the list.</p>` +
+        (blocked.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Fake order</th><th>Customer</th><th>Blocked</th><th>Orders from this device</th><th></th></tr></thead><tbody>${blocked.map((x) => `
+        <tr><td><a href="#/orders/${esc(x.order)}"><b>${esc(x.order)}</b></a></td><td>${esc(x.name || "")}<br><small class="muted">${esc(x.phone || "")}</small></td>
+        <td class="nowrap">${dateTime(x.at)}${x.by ? ` · ${esc(x.by)}` : ""}</td><td>${x.orders || 0}</td><td class="right"><button class="btn btn--ghost btn--sm" type="button" data-unblock="${esc(x.device)}">Unblock</button></td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="empty">No blocked devices. When you cancel an order, tick "Mark as fake order" to block the device it came from.</p>`);
     };
     $("#ordList").addEventListener("click", async (e) => {
       const b = e.target.closest("[data-unblock]");
       if (!b) return;
       e.preventDefault(); e.stopPropagation();
-      if (!(await confirmBox("Unblock " + b.dataset.unblock + "?", "People on this IP address can order again.", "Unblock"))) return;
-      try { await api("POST", "/api/blocked/remove", { ip: b.dataset.unblock }); toast("Unblocked"); load(); } catch (err) { fail(err); }
+      if (!(await confirmBox("Unblock this device?", "The customer on this device can order again. The order stays marked as fake.", "Unblock"))) return;
+      try { await api("POST", "/api/blocked/remove", { device: b.dataset.unblock }); toast("Unblocked"); load(); } catch (err) { fail(err); }
     }, true);
     // Trash tab: deleted orders stay 30 days; restore them, or delete them for good
     const drawTrash = () => {
@@ -652,7 +648,7 @@
         e.preventDefault();
         const f = formData(e.target), btn = $("button[type=submit]", e.target); busy(btn, true);
         let done = 0; const bad = [];
-        for (const o of ok) { try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer, fake: s === "cancelled" && !!f.fake }); done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
+        for (const o of ok) { try { await api("PATCH", "/api/orders/" + o.number, Object.assign({ status: s, note: f.note, notifyCustomer: !!f.notifyCustomer }, s === "cancelled" && f.fake ? { fake: true } : {})); done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
         closeModal(); picked.clear();
         toast(bad.length ? done + " done. Not changed: " + bad.join("; ") : (done === 1 ? ok[0].number + " " + L[1] : done + " orders " + L[1]), !!bad.length);
         load(); refreshCounts();
@@ -702,8 +698,8 @@
   async function viewOrder(id) {
     setTitle("Order " + id);
     let o;
-    let acoreOn = false, ipBlocked = false;
-    try { const r = await api("GET", "/api/orders/" + encodeURIComponent(id)); o = r.order; acoreOn = !!r.acoreOn; ipBlocked = !!r.ipBlocked; } catch (err) { view.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
+    let acoreOn = false, suspect = [], devBlocked = false;
+    try { const r = await api("GET", "/api/orders/" + encodeURIComponent(id)); o = r.order; acoreOn = !!r.acoreOn; suspect = r.suspect || []; devBlocked = !!r.deviceBlocked; } catch (err) { view.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
     const tel = o.customer.phone;
     // Once the courier has the parcel, the order can't be edited here any more
     const onCourier = !!((o.pathao && o.pathao.consignmentId) || (o.courier && o.courier.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].indexOf(o.status) > -1);
@@ -730,10 +726,12 @@
           <div class="card"><h2 class="h2">History</h2><ul class="timeline">${o.history.slice().reverse().map((h) => `<li><div>${esc(h.note || human(h.status))}${h.public ? `<small>Shown to customer: ${esc(h.public)}</small>` : ""}<small>${dateTime(h.at)} · ${esc(h.by || "")}</small></div></li>`).join("")}</ul></div>
         </div>
         <div class="stack">
-          <div class="card"><h2 class="h2">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(o.customer.name)}</dd><dt>Phone</dt><dd><a href="tel:${esc(tel)}">${esc(tel)}</a></dd>
+          <div class="card"><h2 class="h2">Customer${o.fake ? ` <span class="pill pill--cancelled">Fake order</span>` : ""}${devBlocked ? ` <span class="pill pill--cancelled">Device blocked</span>` : ""}</h2>
+            ${suspect.length ? `<p class="small" style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:var(--warn)"><b>Check before confirming:</b> ${suspect.map((x) => `same ${esc(x.why.join(" and "))} as fake order <a href="#/orders/${esc(x.number)}">${esc(x.number)}</a>`).join("; ")}.</p>` : ""}
+            ${o.fake ? `<p class="small muted" style="margin:0 0 10px">Marked as fake. <a href="#" id="oNotFake">Not fake? Undo</a> (unblocks the device too).</p>` : ""}
+            <dl class="kv"><dt>Name</dt><dd>${esc(o.customer.name)}</dd><dt>Phone</dt><dd><a href="tel:${esc(tel)}">${esc(tel)}</a></dd>
             ${o.customer.email ? `<dt>Email</dt><dd><a href="mailto:${esc(o.customer.email)}">${esc(o.customer.email)}</a></dd>` : ""}<dt>Address</dt><dd>${esc(o.customer.address)}${o.customer.area ? ", " + esc(o.customer.area) : ""}${o.customer.city ? ", " + esc(o.customer.city) : ""}</dd>
-            ${o.shippingZone ? `<dt>Area</dt><dd>${esc(o.shippingZone.name)} · ${esc(o.shippingZone.days)}</dd>` : ""}
-            ${o.ip ? `<dt>IP address</dt><dd>${esc(o.ip)}${ipBlocked ? ` <span class="pill pill--cancelled">Blocked</span>` : ""}${o.fake ? ` <span class="pill pill--cancelled">Fake order</span>` : ""}</dd>` : ""}</dl>
+            ${o.shippingZone ? `<dt>Area</dt><dd>${esc(o.shippingZone.name)} · ${esc(o.shippingZone.days)}</dd>` : ""}</dl>
             ${o.customerId && can("customers") ? `<a class="btn btn--ghost btn--sm" href="#/customers/${esc(o.customerId)}">Customer profile</a>` : ""}</div>
           ${(() => {
             const pt = o.pathao || {};
@@ -790,10 +788,14 @@
       $("#qkForm", body).onsubmit = async (e) => {
         e.preventDefault();
         const f = formData(e.target), btn = $("button[type=submit]", e.target); busy(btn, true);
-        try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer, fake: s === "cancelled" && !!f.fake }); closeModal(); toast(o.number + ": " + human(s)); viewOrder(o.number); refreshCounts(); }
+        try { await api("PATCH", "/api/orders/" + o.number, Object.assign({ status: s, note: f.note, notifyCustomer: !!f.notifyCustomer }, s === "cancelled" && f.fake ? { fake: true } : {})); closeModal(); toast(o.number + ": " + human(s)); viewOrder(o.number); refreshCounts(); }
         catch (err) { busy(btn, false); fail(err); }
       };
     }; });
+    if ($("#oNotFake")) $("#oNotFake").onclick = async (e) => {
+      e.preventDefault();
+      try { await api("PATCH", "/api/orders/" + o.number, { fake: false }); toast("No longer marked as fake"); viewOrder(o.number); } catch (err) { fail(err); }
+    };
     if ($("#oEdit")) $("#oEdit").onclick = () => orderEditDialog(o, () => { viewOrder(o.number); refreshCounts(); });
     if ($("#oPartial")) $("#oPartial").onclick = () => partialReturnDialog(o, () => { viewOrder(o.number); refreshCounts(); });
     if ($("#oDel")) $("#oDel").onclick = async () => {

@@ -220,7 +220,7 @@
     return { id: o.id, number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
       customer: { name: o.customer.name, phone: o.customer.phone, address: o.customer.address, area: o.customer.area || "", city: o.customer.city }, place: o.place || null, itemCount: o.items.reduce(function (s, i) { return s + i.qty; }, 0), total: o.total,
       pathao: o.pathao && o.pathao.consignmentId ? { consignmentId: o.pathao.consignmentId, status: o.pathao.status || "", lastUpdate: o.pathao.lastUpdate || o.pathao.sentAt || 0 } : null,
-      trackingUrl: o.courier && o.courier.trackingUrl || "", ip: o.ip || "", fake: !!o.fake };
+      trackingUrl: o.courier && o.courier.trackingUrl || "", fake: !!o.fake };
   }
   function chatSummary(c) {
     var last = c.messages[c.messages.length - 1];
@@ -1036,9 +1036,9 @@
     }, { readonly: true });
 
     route("POST", "/api/orders", null, function (c) {
-      var db = c.db, b = c.body || {}, cu = b.customer || {}, ip = str((c.req || {}).ip, 60);
-      // Addresses marked as fake orders can't order again (Admin › Orders › Blocked)
-      if (ipBlocked(db, ip)) fail(403, "Sorry, we couldn't take this order online. Please call or message us on Facebook to order.");
+      var db = c.db, b = c.body || {}, cu = b.customer || {}, device = str((b.meta || {}).sid, 40);
+      // A device (browser) marked as fake can't order again (Admin › Orders › Blocked)
+      if (deviceBlocked(db, device)) fail(403, "Sorry, we couldn't take this order online. Please call or message us on Facebook to order.");
       var info = { name: str(cu.name, 80), phone: str(cu.phone, 20), email: str(cu.email, 120), address: str(cu.address, 300), city: str(cu.city, 60), area: str(cu.area, 80) };
       // City and Area picked from Pathao's own lists at checkout, so the parcel can be sent without choosing them again
       var place = b.place && int(b.place.cityId) && int(b.place.zoneId) ? { cityId: int(b.place.cityId), zoneId: int(b.place.zoneId), city: str(b.place.city, 60), zone: str(b.place.zone, 80) } : null;
@@ -1071,7 +1071,7 @@
         place: place,
         shippingZone: q.zone ? { id: q.zone.id, name: q.zone.name, days: q.zone.days } : null,
         items: q.lines, subtotal: q.subtotal, discount: q.discount, coupon: q.coupon ? q.coupon.code : "", shipping: q.shipping, total: q.total,
-        note: str(b.note, 500), source: str(b.source, 40) || "website", ip: ip,
+        note: str(b.note, 500), source: str(b.source, 40) || "website", device: device,
         history: [{ at: t, status: "pending", note: "Order placed" + (pay === "cod" ? " · cash on delivery" : manualPay ? " · " + PAY_NAMES[pay] + " Send Money, TrxID " + manualPay.trxId + " from " + manualPay.sender + ". Check it, then set Payment to Paid." : " · paying online"), by: "Customer" }]
       };
       if (manualPay) { order.paymentRef = manualPay.trxId; order.paymentSender = manualPay.sender; }
@@ -1105,35 +1105,38 @@
       return { order: publicOrder(order) };
     }, { status: 201 });
 
-    // Fake-order blocking: the IP address an order came from, kept for the shop only (never shown to customers)
-    // A server-side address (the host's own proxy) is never blocked: that would stop every customer.
-    // On cPanel or behind Cloudflare, TRUST_PROXY=1 makes orders save the visitor's real address.
-    function localIp(ip) { return /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|^::1$|^f[cd]/i.test(ip); }
-    function ipBlocked(db, ip) { return !!ip && (db.blocked || []).some(function (x) { return x.ip === ip; }); }
-    function blockIp(c, ip, order, note) {
-      var db = c.db;
-      if (!db.blocked) db.blocked = [];
-      if (!ip || ipBlocked(db, ip) || localIp(ip)) return false;
-      db.blocked.unshift({ ip: ip, at: now(), order: order ? order.number : "", name: order ? order.customer.name : "", phone: order ? order.customer.phone : "", note: str(note, 200), by: c.auth ? c.auth.name : "" });
-      return true;
+    // Fake orders. "Mark as fake order" (with Cancel) blocks the browser the order came from, using the hidden
+    // visitor ID the website keeps on each device. New orders with the same name or address as a fake order get a warning.
+    function deviceBlocked(db, device) { return !!device && (db.blocked || []).some(function (x) { return x.device === device; }); }
+    var fakeKey = function (v) { return String(v || "").toLowerCase().replace(/[\s.,;:'"`()\/#\-_]+/g, ""); };
+    function fakeIndex(db) {
+      var idx = { name: {}, address: {} };
+      db.orders.forEach(function (o) {
+        if (!o.fake) return;
+        var n = fakeKey(o.customer.name), a = fakeKey(o.customer.address);
+        if (n.length >= 3) (idx.name[n] = idx.name[n] || []).push(o.number);
+        if (a.length >= 6) (idx.address[a] = idx.address[a] || []).push(o.number);
+      });
+      return idx;
+    }
+    // [{ number: "RV1005", why: ["name", "address"] }] for fake orders this order looks like
+    function suspectOf(idx, o) {
+      if (o.fake) return [];
+      var hits = {};
+      ["name", "address"].forEach(function (k) {
+        (idx[k][fakeKey(o.customer[k])] || []).forEach(function (n) { if (n !== o.number) (hits[n] = hits[n] || []).push(k); });
+      });
+      return Object.keys(hits).slice(0, 5).map(function (n) { return { number: n, why: hits[n] }; });
     }
     route("GET", "/api/blocked", "orders", function (c) {
-      var list = (c.db.blocked || []).map(function (x) {
-        return Object.assign({}, x, { orders: c.db.orders.filter(function (o) { return o.ip === x.ip; }).length });
-      });
-      return { blocked: list };
+      return { blocked: (c.db.blocked || []).map(function (x) {
+        return Object.assign({}, x, { orders: c.db.orders.filter(function (o) { return o.device === x.device; }).length });
+      }) };
     }, { readonly: true });
-    route("POST", "/api/blocked", "orders", function (c) {
-      var ip = str(c.body.ip, 60).trim();
-      if (!/^[0-9a-f.:]{3,60}$/i.test(ip)) fail(400, "That doesn't look like an IP address.");
-      if (localIp(ip)) fail(400, "That's a local network address. Blocking it could stop every customer.");
-      if (!blockIp(c, ip, null, c.body.note)) fail(400, "This IP is already blocked.");
-      return { ok: true };
-    });
     route("POST", "/api/blocked/remove", "orders", function (c) {
-      var ip = str(c.body.ip, 60), before = (c.db.blocked || []).length;
-      c.db.blocked = (c.db.blocked || []).filter(function (x) { return x.ip !== ip; });
-      if (c.db.blocked.length === before) fail(404, "This IP isn't blocked.");
+      var d = str(c.body.device, 40), before = (c.db.blocked || []).length;
+      c.db.blocked = (c.db.blocked || []).filter(function (x) { return x.device !== d; });
+      if (c.db.blocked.length === before) fail(404, "This device isn't blocked.");
       return { ok: true };
     });
 
@@ -1880,13 +1883,13 @@
         if (q && (o.number + " " + o.customer.name + " " + o.customer.phone + " " + (o.customer.email || "")).toLowerCase().indexOf(q) < 0) return false;
         return true;
       }).sort(function (a, b) { return b.createdAt - a.createdAt; });
-      var full = bool(c.query.full);
-      return { orders: list.map(full ? clone : orderSummary), total: list.length };
+      var full = bool(c.query.full), idx = fakeIndex(c.db);
+      return { orders: list.map(function (o) { var x = full ? clone(o) : orderSummary(o); x.suspect = suspectOf(idx, o); return x; }), total: list.length };
     }, { readonly: true });
     route("GET", "/api/orders/:id", "orders", function (c) {
       var o = c.db.orders.filter(function (x) { return x.id === c.params.id || x.number === String(c.params.id).toUpperCase(); })[0];
       if (!o) fail(404, "Order not found.");
-      return { order: o, acoreOn: acoreSettings(c.db).enabled, ipBlocked: ipBlocked(c.db, o.ip) };
+      return { order: o, acoreOn: acoreSettings(c.db).enabled, suspect: suspectOf(fakeIndex(c.db), o), deviceBlocked: deviceBlocked(c.db, o.device) };
     }, { readonly: true });
     route("DELETE", "/api/orders/:id", "orders", function (c) {
       if (!canTrashOrders(c.auth)) fail(403, "You don't have permission to delete orders. Ask the store owner.");
@@ -1915,10 +1918,16 @@
       }
       if (b.tracking !== undefined && str(b.tracking, 120) !== (o.tracking || "")) { o.tracking = str(b.tracking, 120); changes.push("Tracking: " + (o.tracking || "removed")); }
       if (b.paymentRef !== undefined) o.paymentRef = str(b.paymentRef, 120);
-      // "Mark as fake order" (only with Cancel): the IP the order came from can't order again
-      if (b.fake && o.status === "cancelled" && !o.fake) {
+      // "Mark as fake order" (only with Cancel): this device can't order again, and look-alike orders get a warning
+      if (b.fake === true && o.status === "cancelled" && !o.fake) {
         o.fake = true;
-        changes.push(o.ip ? (blockIp(c, o.ip, o, b.note) ? "Marked as fake order · IP " + o.ip + " blocked" : localIp(o.ip) ? "Marked as fake order · IP " + o.ip + " is the server's own address, not the customer's, so it wasn't blocked (set TRUST_PROXY=1)" : "Marked as fake order · IP " + o.ip + " was already blocked") : "Marked as fake order (no IP saved for this order)");
+        var blockedNow = !!o.device && !deviceBlocked(db, o.device);
+        if (blockedNow) db.blocked.unshift({ device: o.device, at: now(), order: o.number, name: o.customer.name, phone: o.customer.phone, by: c.auth ? c.auth.name : "" });
+        changes.push("Marked as fake order" + (blockedNow ? " · device blocked" : o.device ? " · device was already blocked" : " · no device ID saved, so only the name and address warning applies"));
+      } else if (b.fake === false && o.fake) {
+        o.fake = false;
+        db.blocked = (db.blocked || []).filter(function (x) { return x.order !== o.number; });
+        changes.push("Not a fake order · device unblocked");
       }
       var note = str(b.note, 500);
       if (!changes.length && !note) return { order: o };
