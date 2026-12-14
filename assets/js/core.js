@@ -220,7 +220,7 @@
     return { id: o.id, number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
       customer: { name: o.customer.name, phone: o.customer.phone, address: o.customer.address, area: o.customer.area || "", city: o.customer.city }, place: o.place || null, itemCount: o.items.reduce(function (s, i) { return s + i.qty; }, 0), total: o.total,
       pathao: o.pathao && o.pathao.consignmentId ? { consignmentId: o.pathao.consignmentId, status: o.pathao.status || "", lastUpdate: o.pathao.lastUpdate || o.pathao.sentAt || 0 } : null,
-      trackingUrl: o.courier && o.courier.trackingUrl || "" };
+      trackingUrl: o.courier && o.courier.trackingUrl || "", ip: o.ip || "", fake: !!o.fake };
   }
   function chatSummary(c) {
     var last = c.messages[c.messages.length - 1];
@@ -1036,7 +1036,9 @@
     }, { readonly: true });
 
     route("POST", "/api/orders", null, function (c) {
-      var db = c.db, b = c.body || {}, cu = b.customer || {};
+      var db = c.db, b = c.body || {}, cu = b.customer || {}, ip = str((c.req || {}).ip, 60);
+      // Addresses marked as fake orders can't order again (Admin › Orders › Blocked)
+      if (ipBlocked(db, ip)) fail(403, "Sorry, we couldn't take this order online. Please call or message us on Facebook to order.");
       var info = { name: str(cu.name, 80), phone: str(cu.phone, 20), email: str(cu.email, 120), address: str(cu.address, 300), city: str(cu.city, 60), area: str(cu.area, 80) };
       // City and Area picked from Pathao's own lists at checkout, so the parcel can be sent without choosing them again
       var place = b.place && int(b.place.cityId) && int(b.place.zoneId) ? { cityId: int(b.place.cityId), zoneId: int(b.place.zoneId), city: str(b.place.city, 60), zone: str(b.place.zone, 80) } : null;
@@ -1069,7 +1071,7 @@
         place: place,
         shippingZone: q.zone ? { id: q.zone.id, name: q.zone.name, days: q.zone.days } : null,
         items: q.lines, subtotal: q.subtotal, discount: q.discount, coupon: q.coupon ? q.coupon.code : "", shipping: q.shipping, total: q.total,
-        note: str(b.note, 500), source: str(b.source, 40) || "website",
+        note: str(b.note, 500), source: str(b.source, 40) || "website", ip: ip,
         history: [{ at: t, status: "pending", note: "Order placed" + (pay === "cod" ? " · cash on delivery" : manualPay ? " · " + PAY_NAMES[pay] + " Send Money, TrxID " + manualPay.trxId + " from " + manualPay.sender + ". Check it, then set Payment to Paid." : " · paying online"), by: "Customer" }]
       };
       if (manualPay) { order.paymentRef = manualPay.trxId; order.paymentSender = manualPay.sender; }
@@ -1102,6 +1104,38 @@
       }, order.customer);
       return { order: publicOrder(order) };
     }, { status: 201 });
+
+    // Fake-order blocking: the IP address an order came from, kept for the shop only (never shown to customers)
+    // A server-side address (the host's own proxy) is never blocked: that would stop every customer.
+    // On cPanel or behind Cloudflare, TRUST_PROXY=1 makes orders save the visitor's real address.
+    function localIp(ip) { return /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|^::1$|^f[cd]/i.test(ip); }
+    function ipBlocked(db, ip) { return !!ip && (db.blocked || []).some(function (x) { return x.ip === ip; }); }
+    function blockIp(c, ip, order, note) {
+      var db = c.db;
+      if (!db.blocked) db.blocked = [];
+      if (!ip || ipBlocked(db, ip) || localIp(ip)) return false;
+      db.blocked.unshift({ ip: ip, at: now(), order: order ? order.number : "", name: order ? order.customer.name : "", phone: order ? order.customer.phone : "", note: str(note, 200), by: c.auth ? c.auth.name : "" });
+      return true;
+    }
+    route("GET", "/api/blocked", "orders", function (c) {
+      var list = (c.db.blocked || []).map(function (x) {
+        return Object.assign({}, x, { orders: c.db.orders.filter(function (o) { return o.ip === x.ip; }).length });
+      });
+      return { blocked: list };
+    }, { readonly: true });
+    route("POST", "/api/blocked", "orders", function (c) {
+      var ip = str(c.body.ip, 60).trim();
+      if (!/^[0-9a-f.:]{3,60}$/i.test(ip)) fail(400, "That doesn't look like an IP address.");
+      if (localIp(ip)) fail(400, "That's a local network address. Blocking it could stop every customer.");
+      if (!blockIp(c, ip, null, c.body.note)) fail(400, "This IP is already blocked.");
+      return { ok: true };
+    });
+    route("POST", "/api/blocked/remove", "orders", function (c) {
+      var ip = str(c.body.ip, 60), before = (c.db.blocked || []).length;
+      c.db.blocked = (c.db.blocked || []).filter(function (x) { return x.ip !== ip; });
+      if (c.db.blocked.length === before) fail(404, "This IP isn't blocked.");
+      return { ok: true };
+    });
 
     function publicOrder(o) {
       return { number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
@@ -1852,7 +1886,7 @@
     route("GET", "/api/orders/:id", "orders", function (c) {
       var o = c.db.orders.filter(function (x) { return x.id === c.params.id || x.number === String(c.params.id).toUpperCase(); })[0];
       if (!o) fail(404, "Order not found.");
-      return { order: o, acoreOn: acoreSettings(c.db).enabled };
+      return { order: o, acoreOn: acoreSettings(c.db).enabled, ipBlocked: ipBlocked(c.db, o.ip) };
     }, { readonly: true });
     route("DELETE", "/api/orders/:id", "orders", function (c) {
       if (!canTrashOrders(c.auth)) fail(403, "You don't have permission to delete orders. Ask the store owner.");
@@ -1881,6 +1915,11 @@
       }
       if (b.tracking !== undefined && str(b.tracking, 120) !== (o.tracking || "")) { o.tracking = str(b.tracking, 120); changes.push("Tracking: " + (o.tracking || "removed")); }
       if (b.paymentRef !== undefined) o.paymentRef = str(b.paymentRef, 120);
+      // "Mark as fake order" (only with Cancel): the IP the order came from can't order again
+      if (b.fake && o.status === "cancelled" && !o.fake) {
+        o.fake = true;
+        changes.push(o.ip ? (blockIp(c, o.ip, o, b.note) ? "Marked as fake order · IP " + o.ip + " blocked" : localIp(o.ip) ? "Marked as fake order · IP " + o.ip + " is the server's own address, not the customer's, so it wasn't blocked (set TRUST_PROXY=1)" : "Marked as fake order · IP " + o.ip + " was already blocked") : "Marked as fake order (no IP saved for this order)");
+      }
       var note = str(b.note, 500);
       if (!changes.length && !note) return { order: o };
       if (b.status) statusEmail(db, o);
@@ -2885,7 +2924,7 @@
   // ---------------------------------------------------------------------------
   function freshDb(seed) {
     var db = clone(seed);
-    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
+    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
     db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus"];
@@ -2898,6 +2937,7 @@
     var done = db.upgrades = db.upgrades || [], changed = false;
     if (!db.franchise) db.franchise = [];
     if (!db.carts) db.carts = [];
+    if (!db.blocked) db.blocked = [];
     if (!db.emailLog) db.emailLog = [];
     if (!db.subscribers) db.subscribers = [];
     if (!db.trash) db.trash = [];

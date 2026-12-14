@@ -19,6 +19,8 @@
     if (s < 86400) return Math.floor(s / 3600) + " h ago";
     return Math.floor(s / 86400) + " d ago";
   };
+  // "Mark as fake order" on Cancel: the IP the order came from can't order again (Orders › Blocked to undo)
+  const fakeBox = (orders) => { const ips = orders.filter((o) => o.ip && !o.fake); return `<label class="check"><input type="checkbox" name="fake"${ips.length ? "" : " disabled"}> <span><b>Mark as fake order</b>: block ${ips.length ? (orders.length === 1 ? "IP " + esc(ips[0].ip) : "the IP addresses these orders came from") : "the IP"} from ordering again${ips.length ? "" : ` <small class="muted">(${orders.length === 1 && orders[0].fake ? "already marked fake" : "no IP was saved for this order: it was placed before IP tracking"})</small>`}</span></label>`; };
   const human = (k) => String(k).replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ (\d)$/, " $1");
   const optText = (o) => Object.keys(o || {}).map((k) => o[k]).join(" / ");
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -533,7 +535,28 @@
         <div class="ord-search"><input class="input" id="ordQ" placeholder="Search order, name or phone" value="${esc(state.q)}"></div>
         <label class="flex small muted">From <input class="input input--sm" type="date" id="ordFrom"></label><label class="flex small muted">To <input class="input input--sm" type="date" id="ordTo"></label></div>
       <div class="card card--flush" id="ordList"><p class="empty">Loading…</p></div>`;
-    let all = [], trash = [];
+    let all = [], trash = [], blocked = [];
+    // Blocked tab: IP addresses that can't place orders (added by "Mark as fake order" on Cancel, or by hand)
+    const drawBlocked = () => {
+      $("#ordList").innerHTML = `<form class="flex" id="blkAdd" style="margin-bottom:14px;gap:8px;flex-wrap:wrap"><input class="input" name="ip" placeholder="IP address, like 103.120.45.67" style="max-width:260px" required><input class="input" name="note" placeholder="Note (optional)" maxlength="200" style="max-width:260px"><button class="btn btn--dark btn--sm" type="submit">Block IP</button></form>
+        <p class="muted small" style="margin:0 0 12px">People on these IP addresses see "Sorry, we couldn't take this order online" at checkout. The rest of the website still works for them. Mobile data IPs can be shared by many people, so unblock an IP if a real customer can't order.</p>` +
+        (blocked.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>IP address</th><th>From order</th><th>Blocked</th><th>Orders from this IP</th><th></th></tr></thead><tbody>${blocked.map((x) => `
+        <tr><td class="nowrap"><b>${esc(x.ip)}</b>${x.note ? `<br><small class="muted">${esc(x.note)}</small>` : ""}</td><td>${x.order ? `<a href="#/orders/${esc(x.order)}">${esc(x.order)}</a><br><small class="muted">${esc(x.name || "")} ${esc(x.phone || "")}</small>` : `<span class="muted">Added by hand</span>`}</td>
+        <td class="nowrap">${dateTime(x.at)}${x.by ? ` · ${esc(x.by)}` : ""}</td><td>${x.orders || 0}</td><td class="right"><button class="btn btn--ghost btn--sm" type="button" data-unblock="${esc(x.ip)}">Unblock</button></td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="empty">No blocked IPs. When you cancel an order, tick "Mark as fake order" to block the IP it came from.</p>`);
+      $("#blkAdd").onsubmit = async (e) => {
+        e.preventDefault();
+        const f = formData(e.target);
+        try { await api("POST", "/api/blocked", { ip: f.ip.trim(), note: f.note }); toast("IP blocked"); load(); } catch (err) { fail(err); }
+      };
+    };
+    $("#ordList").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-unblock]");
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!(await confirmBox("Unblock " + b.dataset.unblock + "?", "People on this IP address can order again.", "Unblock"))) return;
+      try { await api("POST", "/api/blocked/remove", { ip: b.dataset.unblock }); toast("Unblocked"); load(); } catch (err) { fail(err); }
+    }, true);
     // Trash tab: deleted orders stay 30 days; restore them, or delete them for good
     const drawTrash = () => {
       const left = (t) => Math.max(0, Math.ceil((t - Date.now()) / 864e5));
@@ -557,16 +580,18 @@
       if (state.from) params.set("from", new Date(state.from + "T00:00:00").getTime());
       if (state.to) params.set("to", new Date(state.to + "T23:59:59").getTime());
       try { all = (await api("GET", "/api/orders?" + params)).orders; } catch (err) { return fail(err); }
+      try { blocked = (await api("GET", "/api/blocked")).blocked; } catch (_) { blocked = []; }
       if (me.orderTrash) { try { trash = (await api("GET", "/api/trash")).items.filter((x) => x.kind === "order"); } catch (_) { trash = []; } }
       draw();
     };
     const draw = () => {
       const counts = {};
       all.forEach((o) => { counts[o.status] = (counts[o.status] || 0) + 1; });
-      $("#ordTabs").innerHTML = [["", "All", all.length]].concat(STATUSES.map((s) => [s, human(s), counts[s] || 0])).concat(me.orderTrash ? [["trash", "Trash", trash.length]] : [])
-        .map(([k, l, n]) => `<button class="tab${state.status === k ? " is-on" : ""}${k === "trash" ? " tab--trash" : ""}" data-s="${k}">${l}<small>${n}</small></button>`).join("");
-      $(".ord-act").hidden = state.status === "trash";
+      $("#ordTabs").innerHTML = [["", "All", all.length]].concat(STATUSES.map((s) => [s, human(s), counts[s] || 0])).concat([["blocked", "Blocked", blocked.length]]).concat(me.orderTrash ? [["trash", "Trash", trash.length]] : [])
+        .map(([k, l, n]) => `<button class="tab${state.status === k ? " is-on" : ""}${k === "blocked" ? " tab--trash" : ""}" data-s="${k}">${l}<small>${n}</small></button>`).join("");
+      $(".ord-act").hidden = state.status === "trash" || state.status === "blocked";
       if (state.status === "trash") return drawTrash();
+      if (state.status === "blocked") return drawBlocked();
       const list = all.filter((o) => !state.status || o.status === state.status);
       $("#ordList").innerHTML = ordersTable(list, true);
       list.forEach((o) => { const b = $(`[data-sel="${o.number}"]`); if (b) b.checked = picked.has(o.number); });
@@ -621,12 +646,13 @@
         <p class="muted" style="margin:0">${ok.length > 1 ? esc(ok.map((o) => o.number).join(", ")) + "." : ""}${s === "cancelled" ? " The items go back into stock." : s === "hold" ? " The items stay reserved while the order is on hold." : ""}${skip ? ` ${skip} selected order${skip > 1 ? "s are" : " is"} skipped: already with the courier, or already in a status that can't change this way.` : ""}</p>
         <label class="field"><span>Reason or note (optional)</span><input class="input" name="note" maxlength="300"></label>
         ${s !== "confirmed" ? `<label class="check"><input type="checkbox" name="notifyCustomer"> Show this note to the customer on the order tracking page</label>` : ""}
+        ${s === "cancelled" ? fakeBox(ok) : ""}
         <div class="modal__foot"><button class="btn btn--ghost" type="button" data-modal-close>Back</button><button class="btn ${L[2]}" type="submit">${L[0]}${ok.length > 1 ? " " + ok.length : ""}</button></div></form>`);
       $("#lsForm", body).onsubmit = async (e) => {
         e.preventDefault();
         const f = formData(e.target), btn = $("button[type=submit]", e.target); busy(btn, true);
         let done = 0; const bad = [];
-        for (const o of ok) { try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer }); done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
+        for (const o of ok) { try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer, fake: s === "cancelled" && !!f.fake }); done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
         closeModal(); picked.clear();
         toast(bad.length ? done + " done. Not changed: " + bad.join("; ") : (done === 1 ? ok[0].number + " " + L[1] : done + " orders " + L[1]), !!bad.length);
         load(); refreshCounts();
@@ -676,8 +702,8 @@
   async function viewOrder(id) {
     setTitle("Order " + id);
     let o;
-    let acoreOn = false;
-    try { const r = await api("GET", "/api/orders/" + encodeURIComponent(id)); o = r.order; acoreOn = !!r.acoreOn; } catch (err) { view.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
+    let acoreOn = false, ipBlocked = false;
+    try { const r = await api("GET", "/api/orders/" + encodeURIComponent(id)); o = r.order; acoreOn = !!r.acoreOn; ipBlocked = !!r.ipBlocked; } catch (err) { view.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
     const tel = o.customer.phone;
     // Once the courier has the parcel, the order can't be edited here any more
     const onCourier = !!((o.pathao && o.pathao.consignmentId) || (o.courier && o.courier.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].indexOf(o.status) > -1);
@@ -706,7 +732,8 @@
         <div class="stack">
           <div class="card"><h2 class="h2">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(o.customer.name)}</dd><dt>Phone</dt><dd><a href="tel:${esc(tel)}">${esc(tel)}</a></dd>
             ${o.customer.email ? `<dt>Email</dt><dd><a href="mailto:${esc(o.customer.email)}">${esc(o.customer.email)}</a></dd>` : ""}<dt>Address</dt><dd>${esc(o.customer.address)}${o.customer.area ? ", " + esc(o.customer.area) : ""}${o.customer.city ? ", " + esc(o.customer.city) : ""}</dd>
-            ${o.shippingZone ? `<dt>Area</dt><dd>${esc(o.shippingZone.name)} · ${esc(o.shippingZone.days)}</dd>` : ""}</dl>
+            ${o.shippingZone ? `<dt>Area</dt><dd>${esc(o.shippingZone.name)} · ${esc(o.shippingZone.days)}</dd>` : ""}
+            ${o.ip ? `<dt>IP address</dt><dd>${esc(o.ip)}${ipBlocked ? ` <span class="pill pill--cancelled">Blocked</span>` : ""}${o.fake ? ` <span class="pill pill--cancelled">Fake order</span>` : ""}</dd>` : ""}</dl>
             ${o.customerId && can("customers") ? `<a class="btn btn--ghost btn--sm" href="#/customers/${esc(o.customerId)}">Customer profile</a>` : ""}</div>
           ${(() => {
             const pt = o.pathao || {};
@@ -758,11 +785,12 @@
       const body = modal(msg[0], `<form class="stack" id="qkForm"><p class="muted" style="margin:0">${esc(msg[1])}</p>
         <label class="field"><span>Reason or note (optional)</span><input class="input" name="note" maxlength="300" placeholder="${s === "hold" ? "Waiting for the customer to confirm the size" : s === "cancelled" ? "Customer cancelled on the phone" : ""}"></label>
         ${s === "cancelled" || s === "hold" ? `<label class="check"><input type="checkbox" name="notifyCustomer"> Show this note to the customer on the order tracking page</label>` : ""}
+        ${s === "cancelled" ? fakeBox([o]) : ""}
         <div class="modal__foot"><button class="btn btn--ghost" type="button" data-modal-close>Back</button><button class="btn ${s === "cancelled" ? "btn--danger" : "btn--dark"}" type="submit">${msg[2]}</button></div></form>`);
       $("#qkForm", body).onsubmit = async (e) => {
         e.preventDefault();
         const f = formData(e.target), btn = $("button[type=submit]", e.target); busy(btn, true);
-        try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer }); closeModal(); toast(o.number + ": " + human(s)); viewOrder(o.number); refreshCounts(); }
+        try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer, fake: s === "cancelled" && !!f.fake }); closeModal(); toast(o.number + ": " + human(s)); viewOrder(o.number); refreshCounts(); }
         catch (err) { busy(btn, false); fail(err); }
       };
     }; });

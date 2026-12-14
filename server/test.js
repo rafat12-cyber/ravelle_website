@@ -24,15 +24,15 @@ var hookServer = http.createServer(function (req, res) {
 }).listen(HOOK_PORT);
 
 var child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-  env: Object.assign({}, process.env, { PORT: PORT, DATA_DIR: dir, ADMIN_EMAIL: "owner@test.com", ADMIN_PASSWORD: "test-password-1" }),
+  env: Object.assign({}, process.env, { PORT: PORT, DATA_DIR: dir, ADMIN_EMAIL: "owner@test.com", ADMIN_PASSWORD: "test-password-1", TRUST_PROXY: "1" }),
   stdio: ["ignore", "pipe", "inherit"]
 });
 
-function call(method, p, body, token) {
+function call(method, p, body, token, extra) {
   return new Promise(function (resolve, reject) {
     var data = body ? JSON.stringify(body) : "";
     var req = http.request({ host: "127.0.0.1", port: PORT, path: p, method: method,
-      headers: Object.assign({ "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) }, token ? { Authorization: "Bearer " + token } : {}) }, function (res) {
+      headers: Object.assign({ "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) }, token ? { Authorization: "Bearer " + token } : {}, extra || {}) }, function (res) {
       var b = [];
       res.on("data", function (c) { b.push(c); });
       res.on("end", function () {
@@ -102,6 +102,39 @@ async function main() {
   r = await call("GET", "/api/products/" + product.id, null, token);
   assert.equal(r.body.product.variants[1].stock, stockBefore);
   console.log("✓ tracking and cancel restock");
+
+  // Fake orders: cancelling with "Mark as fake order" blocks the IP the order came from
+  var FAKE = { "X-Forwarded-For": "103.120.45.67" }, OTHER = { "X-Forwarded-For": "103.120.45.68" };
+  var again = { customer: { name: "Fake Buyer", phone: "01812345678", address: "House 9, Road 9, Dhaka", city: "Dhaka" },
+    items: [{ productId: product.id, variantId: variant.id, qty: 1 }], zone: "inside-dhaka", paymentMethod: "cod", agree: true };
+  r = await call("POST", "/api/orders", again, null, FAKE);
+  assert.equal(r.status, 201);
+  var fake = r.body.order;
+  assert.equal(fake.ip, undefined, "customers never see the IP");
+  r = await call("GET", "/api/orders/" + fake.number, null, token);
+  assert.equal(r.body.order.ip, "103.120.45.67", "order keeps the visitor's IP for the shop");
+  assert.equal(r.body.ipBlocked, false);
+  r = await call("PATCH", "/api/orders/" + fake.number, { status: "cancelled", fake: true, note: "Fake" }, token);
+  assert.equal(r.body.order.fake, true);
+  r = await call("GET", "/api/blocked", null, token);
+  assert.equal(r.body.blocked.length, 1); assert.equal(r.body.blocked[0].ip, "103.120.45.67"); assert.equal(r.body.blocked[0].order, fake.number);
+  assert.equal((await call("GET", "/api/blocked")).status, 401);
+  r = await call("POST", "/api/orders", again, null, FAKE);
+  assert.equal(r.status, 403, "blocked IP can't order");
+  r = await call("POST", "/api/orders", again, null, OTHER);
+  assert.equal(r.status, 201, "other IPs still order");
+  await call("PATCH", "/api/orders/" + r.body.order.number, { status: "cancelled" }, token);
+  // The server's own address (no TRUST_PROXY) is never blocked, or nobody could order
+  r = await call("PATCH", "/api/orders/" + order.number, { fake: true }, token);
+  assert.equal(r.body.order.fake, true);
+  assert.equal((await call("GET", "/api/blocked", null, token)).body.blocked.length, 1);
+  assert.equal((await call("POST", "/api/blocked", { ip: "127.0.0.1" }, token)).status, 400);
+  r = await call("POST", "/api/blocked/remove", { ip: "103.120.45.67" }, token);
+  assert.equal(r.status, 200);
+  r = await call("POST", "/api/orders", again, null, FAKE);
+  assert.equal(r.status, 201, "unblocked IP can order again");
+  await call("PATCH", "/api/orders/" + r.body.order.number, { status: "cancelled" }, token);
+  console.log("✓ mark as fake order blocks the IP; local addresses never blocked; unblock works");
 
   // Products
   r = await call("POST", "/api/products", { name: "Test Tee", price: 500, categoryIds: ["cat_men"], attributes: [{ name: "Size", values: ["M", "L"] }],
