@@ -265,6 +265,21 @@ function storesLd(db, base, pg) {
   });
 }
 
+// The home hero photo as saved in Admin, written straight into index.html, so the intro animation
+// builds the current photo instead of the one the page was shipped with (which the store would
+// otherwise swap in a moment later).
+function heroImage(html, db) {
+  var hero = ((db.pages || {}).home || {}).hero || {}, src = hero.image;
+  var m = html.match(/<figure class="hero__model">\s*<img ([^>]*)>/);
+  if (!src || !m) return html;
+  var cur = (m[1].match(/\bsrc="([^"]*)"/) || [])[1];
+  if (cur === src) return html;
+  var attrs = m[1].replace(/\s(srcset|sizes)="[^"]*"/g, "").replace(/\bsrc="[^"]*"/, 'src="' + esc(src) + '"');
+  if (typeof hero.imageAlt === "string") attrs = attrs.replace(/\balt="[^"]*"/, 'alt="' + esc(hero.imageAlt) + '"');
+  return html.replace(m[0], m[0].replace(m[1], function () { return attrs; }))
+    .replace(/<link rel="preload" as="image" href="[^"]*"[^>]*>/, function () { return '<link rel="preload" as="image" href="' + esc(src) + '" fetchpriority="high">'; });
+}
+
 // Writes the head tags into index.html
 function render(html, head) {
   var tags = [
@@ -394,4 +409,4 @@ function announce(html, settings) {
   return html.replace('<p class="announce mono" id="announce" hidden></p>', '<p class="announce mono" id="announce"' + (style ? ' style="' + esc(style) + '"' : "") + ">" + esc(text) + "</p>");
 }
 
-module.exports = { announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };
+module.exports = { heroImage: heroImage, announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };
