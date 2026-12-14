@@ -1155,20 +1155,52 @@
       openModal('<figure class="guide"><img src="' + esc(p.sizeGuide) + '" alt="Size guide for ' + esc(shortName(p)) + '"><figcaption class="mono">' + esc(shortName(p)) + " · size guide</figcaption></figure>", "Size guide");
     });
     var main = $(".pd__main");
-    $$(".pd__thumb", page).forEach(function (t) {
-      t.addEventListener("click", function () {
-        $$(".pd__thumb", page).forEach(function (x) { x.classList.toggle("is-on", x === t); });
+    var thumbs = $$(".pd__thumb", page);
+    // Phones and tablets: the photo changes at once (no slat build) and can be swiped left/right
+    var touch = window.matchMedia && matchMedia("(hover: none), (pointer: coarse), (max-width: 960px)").matches;
+    var showPhoto = function (t) {
+      thumbs.forEach(function (x) { x.classList.toggle("is-on", x === t); });
+      var img = $("#pdMain");
+      if (!img) {
+        main.classList.remove("no-img");
+        main.insertAdjacentHTML("afterbegin", '<img id="pdMain" data-guard alt="">');
+        img = $("#pdMain");
+      }
+      if (img.getAttribute("src") === t.dataset.src) return;
+      img.src = t.dataset.src;
+      guardImages(main);
+      if (!touch) buildSlats(main);
+    };
+    thumbs.forEach(function (t) { t.addEventListener("click", function () { showPhoto(t); }); });
+    if (thumbs.length > 1) {
+      main.classList.add("is-swipe");
+      var sx = 0, sy = 0, dx = 0, dir = "";
+      main.addEventListener("touchstart", function (e) {
+        if (e.touches.length !== 1) return;
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; dir = "";
+      }, { passive: true });
+      main.addEventListener("touchmove", function (e) {
+        if (e.touches.length !== 1) return;
+        var mx = e.touches[0].clientX - sx, my = e.touches[0].clientY - sy;
+        if (!dir && (Math.abs(mx) > 8 || Math.abs(my) > 8)) dir = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+        if (dir !== "x") return;
+        dx = mx;
         var img = $("#pdMain");
-        if (!img) {
-          main.classList.remove("no-img");
-          main.insertAdjacentHTML("afterbegin", '<img id="pdMain" data-guard alt="">');
-          img = $("#pdMain");
+        if (img) { img.style.transition = "none"; img.style.translate = (dx * 0.35) + "px 0"; }
+      }, { passive: true });
+      var endSwipe = function () {
+        var img = $("#pdMain");
+        if (img) { img.style.transition = ""; img.style.translate = ""; }
+        if (dir === "x" && Math.abs(dx) > 40) {
+          var on = thumbs.findIndex(function (x) { return x.classList.contains("is-on"); });
+          var next = thumbs[(Math.max(0, on) + (dx < 0 ? 1 : -1) + thumbs.length) % thumbs.length];
+          showPhoto(next);
         }
-        img.src = t.dataset.src;
-        guardImages(main);
-        buildSlats(main);
-      });
-    });
+        dir = ""; dx = 0;
+      };
+      main.addEventListener("touchend", endSwipe);
+      main.addEventListener("touchcancel", endSwipe);
+    }
     // 3x zoom that follows the pointer (mouse and trackpad only)
     if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
       main.classList.add("is-zoom");
@@ -1182,7 +1214,7 @@
       main.addEventListener("mouseleave", function () { main.classList.remove("is-zooming"); });
     }
     refresh();
-    setTimeout(function () { buildSlats(main); }, 120);
+    if (!touch) setTimeout(function () { buildSlats(main); }, 120);
   }
   var cssEsc = function (s) { return window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); };
 
