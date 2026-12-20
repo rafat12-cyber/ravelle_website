@@ -2888,7 +2888,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3050,6 +3050,17 @@
         if (!hmen.children.some(function (i) { return i.url === "#category/hoodie"; })) hmen.children.push({ id: "mi_hoodie", label: "Hoodie", url: "#category/hoodie", children: [] });
       }
       done.push("hoodies");
+      changed = true;
+    }
+    // Men menu: winter categories (Jacket, Sweat shirt, Hoodie) first, everything else after them in its old order (Rafat, 2026-12-21)
+    if (done.indexOf("men-winter-first") < 0) {
+      var wmen = ((db.menus || {}).header || []).filter(function (m) { return m.id === "mi_men"; })[0];
+      if (wmen && wmen.children) {
+        var winter = ["#category/jacket", "#category/sweat-shirt", "#category/hoodie"];
+        var first = winter.map(function (u) { return wmen.children.filter(function (i) { return i.url === u; })[0]; }).filter(Boolean);
+        wmen.children = first.concat(wmen.children.filter(function (i) { return first.indexOf(i) < 0; }));
+      }
+      done.push("men-winter-first");
       changed = true;
     }
     return changed;

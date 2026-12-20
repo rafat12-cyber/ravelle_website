@@ -390,9 +390,9 @@
         { id: "mi_sale2", label: "On sale", url: "#on-sale", children: [] }
       ] },
       { id: "mi_men", label: "Men", url: "#category/men", image: "assets/img/menu-men.webp", children: [
+        catLink("jacket", "Jacket"), catLink("sweat-shirt", "Sweat shirt"), catLink("hoodie", "Hoodie"),
         catLink("t-shirt", "T-shirt"), catLink("polo", "Polo"), catLink("half-shirt", "Half shirt"),
-        catLink("full-shirt", "Full shirt"), catLink("trouser", "Trouser"), catLink("denim-pant", "Denim pant"),
-        catLink("jacket", "Jacket"), catLink("sweat-shirt", "Sweat shirt"), catLink("hoodie", "Hoodie")
+        catLink("full-shirt", "Full shirt"), catLink("trouser", "Trouser"), catLink("denim-pant", "Denim pant")
       ] },
       { id: "mi_women", label: "Women", url: "#category/women", children: [] },
       { id: "mi_newin", label: "New in", url: "#new-in", children: [] },
