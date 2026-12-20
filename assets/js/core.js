@@ -869,7 +869,26 @@
       var cancelled = orders.filter(function (o) { return o.status === "cancelled"; }).length;
       var returned = orders.filter(function (o) { return o.status === "returned"; }).length;
       var visits = base.totals.visits;
+      // Money: gross sales (item value of every order that wasn't cancelled), revenue (what delivered
+      // orders brought in) and the courier's cash-on-delivery charge on that cash (Pathao takes 1%)
+      var codPct = +(((db.settings || {}).payments || {}).codChargePct);
+      if (!(codPct >= 0 && codPct <= 10)) codPct = 1;
+      var money = { gross: 0, discounts: 0, delivery: 0, deliveredOrders: 0, revenue: 0, cod: 0, codPct: codPct, codCharge: 0, net: 0, pendingOrders: 0, pending: 0, returnedOrders: 0, returnedValue: 0 };
+      orders.forEach(function (o) {
+        if (o.status === "cancelled") return;
+        money.gross += o.items.reduce(function (s, it) { return s + it.lineTotal; }, 0);
+        money.discounts += o.discount || 0;
+        if (o.status === "delivered" || o.status === "partial_return") {
+          var got = o.status === "partial_return" && o.returns ? Math.max(0, o.total - o.returns.reduce(function (s, r) { return s + (r.price || 0) * (r.qty || 0); }, 0)) : o.total;
+          money.deliveredOrders++; money.revenue += got; money.delivery += o.shipping || 0;
+          if (o.paymentMethod === "cod") money.cod += got;
+        } else if (o.status === "returned") { money.returnedOrders++; money.returnedValue += o.total; }
+        else { money.pendingOrders++; money.pending += o.total; }
+      });
+      money.codCharge = Math.round(money.cod * codPct / 100);
+      money.net = money.revenue - money.codCharge;
       return {
+        money: money,
         range: base.range, totals: base.totals, previous: base.previous,
         traffic: { visits: visits, pageviews: tot.pageviews, newVisitors: Math.min(tot.newVisitors, visits), pagesPerVisit: visits ? +(tot.pageviews / visits).toFixed(1) : 0, checkouts: tot.checkouts },
         series: series,
@@ -1896,8 +1915,26 @@
       var db = c.db, b = c.body || {};
       var o = db.orders.filter(function (x) { return x.id === c.params.id || x.number === String(c.params.id).toUpperCase(); })[0];
       if (!o) fail(404, "Order not found.");
-      if (onCourier(o)) fail(400, "This order is already with the courier, so it can't be edited here. Change the parcel in the courier's panel, or cancel it there first.");
       var changes = [], errors = {};
+      // Order date (for an order taken by phone or in person earlier). Every change is logged with who made it.
+      if (b.createdAt !== undefined && b.createdAt !== null && b.createdAt !== "") {
+        var at = int(b.createdAt);
+        if (!at || at < Date.UTC(2020, 0, 1) || at > now() + 5 * 6e4) fail(400, "Choose an order date that isn't in the future.", { createdAt: "Choose a date that isn't in the future." });
+        if (Math.abs(at - o.createdAt) >= 6e4) {
+          var bd = function (t) { return new Date(t + 6 * 36e5).toISOString().slice(0, 16).replace("T", " "); };
+          changes.push("Order date: " + bd(o.createdAt) + " → " + bd(at));
+          if (o.history[0] && o.history[0].at === o.createdAt) o.history[0].at = at;
+          o.createdAt = at;
+        }
+      }
+      if (b.dateOnly) {
+        if (!changes.length) return { order: o, changed: false };
+        o.updatedAt = now();
+        o.history.push({ at: now(), status: o.status, note: "Order edited · " + changes.join(" · ") + (str(b.note, 500) ? " · " + str(b.note, 500) : ""), by: c.auth ? c.auth.name : "System", internal: true });
+        emit(db, "order.updated", o);
+        return { order: o, changed: true };
+      }
+      if (onCourier(o)) fail(400, "This order is already with the courier, so only its date can be changed here. Change the parcel in the courier's panel, or cancel it there first.");
       if (b.customer) {
         var cu = b.customer, info = { name: str(cu.name, 80), phone: str(cu.phone, 20), email: str(cu.email, 120), address: str(cu.address, 300), city: str(cu.city, 60) };
         if (!info.name) errors.name = "Enter the customer's name.";

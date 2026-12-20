@@ -9,7 +9,7 @@
     var s = document.currentScript && document.currentScript.src;
     return s ? s.replace(/assets\/js\/client\.js.*$/, "") : "";
   })();
-  var DB_KEY = "ravelle:demo-db:v44";
+  var DB_KEY = "ravelle:demo-db:v45";
   var DEMO_LOGIN = { email: "admin@ravellebd.com", password: "ravelle-demo" };
 
   // The server stamps the current asset version on the page (cache busting); the demo uses the fixed one
@@ -93,13 +93,14 @@
     };
   }
 
-  // Demo database: products, pages and settings from the seed and one owner login.
-  // No sample orders, customers, carts, analytics, chats or messages.
+  // Demo database: products, pages and settings from the seed and one owner login, plus the
+  // December sample orders from demo-orders.js (Rafat, 2026-12-21). No carts, chats or messages.
   function buildDemoDb() {
     var db = RavelleCore.freshDb(window.RAVELLE_SEED);
     db.demo = true;
     var salt = hex(8);
     db.users.push({ id: "usr_demo", name: "Rafat", email: DEMO_LOGIN.email, role: "owner", salt: salt, passwordHash: demoHash(DEMO_LOGIN.password, salt), createdAt: Date.now() });
+    if (window.RavelleDemoOrders) window.RavelleDemoOrders(db);
     return db;
   }
 
@@ -110,8 +111,9 @@
   var ready = detect().then(function (m) {
     mode = m;
     if (m === "server") return m;
-    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1192")))
-      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1192")); })
+    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1193")))
+      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1193")); })
+      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1193")).catch(function () {}); })
       .then(function () { startDemo(); return m; });
   });
 

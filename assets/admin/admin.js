@@ -358,7 +358,7 @@
   let dashDays = 30;
   async function viewDashboard() {
     setTitle("Dashboard");
-    view.innerHTML = `<div class="head"><div><h1 class="h1">Hello, ${esc(me.name.split(" ")[0])}</h1><p class="muted">Sales, visitors and products for your store.</p></div>
+    view.innerHTML = `<div class="head"><div><h1 class="h1">Hello, ${esc(me.name.split(" ")[0])}</h1><p class="muted">Sales, visitors and products for your store.${window.Ravelle.mode === "demo" ? " This demo is filled with sample orders." : ""}</p></div>
       <div class="tabs" id="range">${[[7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "12 months"]].map(([d, l]) => `<button class="tab${d === dashDays ? " is-on" : ""}" data-d="${d}">${l}</button>`).join("")}</div></div>
       <div id="dash"><p class="muted">Loading…</p></div>`;
     $("#range").onclick = (e) => { const b = e.target.closest("[data-d]"); if (b) { dashDays = +b.dataset.d; viewDashboard(); } };
@@ -781,14 +781,17 @@
     try { st = await loadStore(true); } catch (err) { return fail(err); }
     const prods = st.products.slice().sort((a, b) => a.name.localeCompare(b.name));
     const zones = ((st.settings && st.settings.shipping) || {}).zones || [];
-    const locked = o.status === "shipped" || o.status === "delivered";
+    const courier = !!((o.pathao && o.pathao.consignmentId) || (o.courier && o.courier.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].includes(o.status));
+    const locked = o.status === "shipped" || o.status === "delivered" || courier;
+    const localDT = (t) => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
     // Products on the order that are hidden from the store now still need to be choosable
     o.items.forEach((it) => { if (!prods.some((p) => p.id === it.productId)) prods.unshift({ id: it.productId, name: it.name + " (hidden)", price: it.price, variants: it.variantId ? [{ id: it.variantId, options: it.options, stock: null }] : [], trackStock: false }); });
     let rows = o.items.map((it) => ({ productId: it.productId, variantId: it.variantId, qty: it.qty, price: it.price, was: it.qty, orig: it }));
     const held = !o.restocked;
     const free = (p, v, r) => { if (!p.trackStock) return null; const s = v ? v.stock : p.stock; const back = held && r.orig && r.orig.productId === p.id && (r.orig.variantId || null) === (v ? v.id : null) ? r.orig.qty : 0; return s == null ? null : s + back; };
     const body = modal("Edit order " + o.number, `<form class="stack" id="oeForm">
-      ${locked ? `<p class="muted small" style="margin:0">This order is ${esc(o.status)}, so only the customer details can change.</p>` : ""}
+      ${locked ? `<p class="muted small" style="margin:0">This order is ${esc(o.status)}${courier ? " and with the courier, so only its date can change" : ", so only the customer details can change"}.</p>` : ""}
+      <label class="field" style="max-width:260px"><span>Order date</span><input class="input" name="createdAt" type="datetime-local" value="${localDT(o.createdAt)}" max="${localDT(Date.now())}"></label>
       ${o.pathao && o.pathao.consignmentId ? `<p class="small" style="margin:0;color:var(--danger)">Already sent to Pathao (${esc(o.pathao.consignmentId)}). Changes here don't update the Pathao parcel, so change it in the Pathao panel too.</p>` : ""}
       <h3 class="h3" style="margin:4px 0 0">Customer</h3>
       <div class="row row--2"><label class="field"><span>Name</span><input class="input" name="name" value="${esc(o.customer.name)}" maxlength="80" required></label>
@@ -806,6 +809,7 @@
       <label class="field"><span>Why (optional, staff only)</span><input class="input" name="note" maxlength="300" placeholder="Customer asked for size L instead of M"></label>
       <div class="modal__foot"><button class="btn btn--ghost" type="button" data-modal-close>Cancel</button><button class="btn btn--dark" type="submit">Save changes</button></div></form>`, { wide: true, noFocus: true });
     const f = $("#oeForm", body), box = $("#oeItems", body);
+    if (courier) ["name", "phone", "address", "city", "email"].forEach((k) => { f[k].disabled = true; });
     const pOf = (id) => prods.filter((p) => p.id === id)[0];
     const draw = () => {
       box.innerHTML = rows.map((r, i) => {
@@ -843,7 +847,8 @@
       e.preventDefault();
       if (!locked && !rows.length) return toast("Keep at least one item. To drop the whole order, cancel it.", true);
       if (rows.some((r) => { const p = pOf(r.productId); return p && (p.variants || []).length && !r.variantId; })) return toast("Choose a size for every item.", true);
-      const b = { customer: { name: f.name.value, phone: f.phone.value, email: f.email.value, address: f.address.value, city: f.city.value }, note: f.note.value };
+      const when = f.createdAt.value ? new Date(f.createdAt.value).getTime() : "";
+      const b = courier ? { dateOnly: true, createdAt: when, note: f.note.value } : { customer: { name: f.name.value, phone: f.phone.value, email: f.email.value, address: f.address.value, city: f.city.value }, createdAt: when, note: f.note.value };
       if (!locked) Object.assign(b, { items: rows.map((r) => ({ productId: r.productId, variantId: r.variantId, qty: +r.qty, price: +r.price })), zone: f.zone.value, shipping: f.shipping.value, discount: f.discount.value });
       const btn = $("button[type=submit]", f); busy(btn, true);
       try { const r = await api("PUT", "/api/orders/" + o.id + "/edit", b); closeModal(); toast(r.changed ? "Order " + o.number + " updated" : "Nothing changed"); done(); }
@@ -3289,11 +3294,21 @@
         ${kpi("Page views", int(tr.pageviews), `<span class="kpi__delta">${tr.pagesPerVisit} pages per visit</span>`)}
         ${kpi("New visitors", pct(tr.newVisitors, tr.visits), `<span class="kpi__delta">${int(tr.newVisitors)} first-time · ${int(tr.visits - tr.newVisitors)} returning</span>`)}
         ${kpi("Conversion rate", t.conversion + "%", delta(t.conversion, p.conversion))}
-        ${kpi("Revenue", taka(t.revenue), delta(t.revenue, p.revenue))}
+        ${kpi("Order value", taka(t.revenue), delta(t.revenue, p.revenue))}
         ${kpi("Orders", int(t.orders), delta(t.orders, p.orders))}
         ${kpi("Average order", taka(t.aov), delta(t.aov, p.aov))}
         ${kpi("Abandoned checkouts", int(d.rates.abandoned), `<span class="kpi__delta">${d.rates.bagToOrder}% of bags become orders</span>`)}
       </div>
+      ${d.money ? `<div class="kpis" style="margin-top:12px">
+        ${kpi("Gross sales", taka(d.money.gross), `<span class="kpi__delta">Every order except cancelled, before discounts</span>`)}
+        ${kpi("Revenue (delivered)", taka(d.money.revenue), `<span class="kpi__delta">${int(d.money.deliveredOrders)} delivered orders</span>`)}
+        ${kpi("COD collected", taka(d.money.cod), `<span class="kpi__delta">Cash the courier collected</span>`)}
+        ${kpi("COD charge", taka(d.money.codCharge), `<span class="kpi__delta">${d.money.codPct}% courier cash charge</span>`)}
+        ${kpi("Revenue after COD charge", taka(d.money.net), `<span class="kpi__delta">Delivery charges in it: ${taka(d.money.delivery)}</span>`)}
+        ${kpi("Pending", taka(d.money.pending), `<span class="kpi__delta">${int(d.money.pendingOrders)} orders not delivered yet</span>`)}
+        ${kpi("Returned", taka(d.money.returnedValue), `<span class="kpi__delta">${int(d.money.returnedOrders)} orders came back</span>`)}
+        ${kpi("Discounts given", taka(d.money.discounts), `<span class="kpi__delta">On orders in this period</span>`)}
+      </div>` : ""}
       <div class="cols cols--even" style="margin-top:18px">
         <div class="card"><div class="card__head"><h2 class="h2">Visitors ${per}</h2></div><div class="chart" id="aVis"></div></div>
         <div class="card"><div class="card__head"><h2 class="h2">Revenue ${per}</h2></div><div class="chart" id="aRev"></div></div>
