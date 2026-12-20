@@ -272,8 +272,8 @@
       },
       house: {
         eyebrow: "New in", titleStart: "Trendy", accent: "oversized", titleEnd: "items.", linkLabel: "Shop all →", link: "#category/men",
-        card1: { image: "assets/img/home/h-tee-cat-full.webp", meta: "Shop T-shirts →", title: "Oversized\nT-shirt", link: "#category/t-shirt" },
-        card2: { image: "assets/img/home/h-shirt-cat-full.webp", meta: "Shop shirts →", title: "Boxy Fitted\nShirt", link: "#category/half-shirt" }
+        card1: { image: "assets/img/home/h-hoodie-cat-full.webp", meta: "Shop hoodies →", title: "Oversized\nHoodie", link: "#category/hoodie" },
+        card2: { image: "assets/img/home/h-trouser-cat-full.webp", meta: "Shop trousers →", title: "Baggy\nTrouser", link: "#category/trouser" }
       },
       poster: {
         kicker: "Up to 31% off", title: "Raining offers\nfor hot summer", cta: "Shop the sale", ctaLink: "#on-sale",
@@ -326,7 +326,7 @@
     },
     // Home page popup banner (Admin › Popup banner): shows 2 seconds after the home page opens, once per visit
     popup: {
-      enabled: true, delay: 2, image: "assets/img/home/h-poster-fearless.webp", mobileImage: "", imageAlt: "Fearless oversized T-shirt",
+      enabled: true, delay: 2, image: "assets/img/home/h-tee-cat-full.webp", mobileImage: "", imageAlt: "Model in an oversized T-shirt in brick red with black trousers",
       eyebrow: "This week only", title: "Fearless drop\n25% off", text: "The new Fearless oversized tees in four washes. Cash on delivery all over Bangladesh.",
       buttonText: "Shop the drop", buttonLink: "#on-sale", version: 1
     },
