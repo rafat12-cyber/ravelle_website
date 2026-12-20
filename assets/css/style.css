@@ -181,7 +181,7 @@ button { font: inherit; color: inherit; }
    fills the space under the copy and is cropped from the bottom, so any upload
    works: a tall cut-out (head near the top) looks best. The frame rises into the
    copy so the model's head/cap overlaps the heading; the buttons stay on top. */
-.hero__panel { height: clamp(560px, calc(100svh - 52px), 860px); min-height: 0; grid-template-rows: auto auto minmax(0, 1fr); }
+.hero:not(.pagehead) > .hero__panel { height: clamp(560px, calc(100svh - 52px), 860px); min-height: 0; grid-template-rows: auto auto minmax(0, 1fr); }
 .hero__copy { z-index: auto; }
 .hero .display { position: relative; z-index: 1; }
 .hero__ctas { position: relative; z-index: 3; }
@@ -540,7 +540,8 @@ button { font: inherit; color: inherit; }
 @media (max-width: 960px) {
   .nav__menu { display: none; }
   .nav__burger { display: grid; }
-  .hero__panel { min-height: 0; height: clamp(540px, calc(100svh - 52px), 820px); }
+  .hero__panel { min-height: 0; }
+  .hero:not(.pagehead) > .hero__panel { height: clamp(540px, calc(100svh - 52px), 820px); }
   .hero__model { width: min(520px, 80%); margin-bottom: 0; --rise: 56px; }
   .hero__side { display: none; }
   .hero__reel { width: 150px; right: 14px; bottom: 14px; }
@@ -614,6 +615,8 @@ body.is-locked { overflow: hidden; }
 
 /* Shop */
 .shop { padding: 36px var(--gut-r) 110px var(--gut); max-width: var(--wrap); margin: 0 auto; }
+/* PC: products use the screen width, 10% space each side, 4 in a row (Rafat, Dec 2026) */
+@media (min-width: 961px) { .shop { max-width: none; padding-inline: 10vw; } }
 .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .filters--left { justify-content: flex-start; margin: 0; }
 .toolbar__right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
