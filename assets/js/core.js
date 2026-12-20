@@ -3027,12 +3027,21 @@
       (db.products || []).forEach(function (p) { hslugs[p.slug] = 1; });
       var cids = {};
       (db.categories || []).forEach(function (c) { cids[c.id] = 1; });
+      // A missing hoodie goes right after the one before it in the seed (so the Knight Slayer
+      // colours sit next to the black one, first in Hoodie), else before the first hoodie.
+      var prevSlug = null;
       (seed.products || []).forEach(function (p) {
-        if (!hs || p.categoryIds.indexOf(hs.id) < 0 || hslugs[p.slug]) return;
+        if (!hs || p.categoryIds.indexOf(hs.id) < 0) return;
+        if (hslugs[p.slug]) { prevSlug = p.slug; return; }
         var np = clone(p);
         np.categoryIds = np.categoryIds.map(function (id) { return hmap[id] || id; }).filter(function (id) { return cids[id]; });
         np.sizeChartId = chart ? chart.id : "";
-        db.products.push(np);
+        var at = -1;
+        if (prevSlug) at = db.products.map(function (x) { return x.slug; }).indexOf(prevSlug) + 1;
+        if (at < 1 && hc) at = db.products.map(function (x) { return (x.categoryIds || []).indexOf(hc.id) > -1; }).indexOf(true);
+        if (at < 0) db.products.push(np); else db.products.splice(at, 0, np);
+        hslugs[p.slug] = 1;
+        prevSlug = p.slug;
       });
       renumberSkus(db);
       var hmen = ((db.menus || {}).header || []).filter(function (m) { return m.id === "mi_men"; })[0];
