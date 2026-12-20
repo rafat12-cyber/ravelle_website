@@ -2888,7 +2888,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3096,6 +3096,26 @@
         });
       });
       done.push("trouser-crops");
+      changed = true;
+    }
+    // Try the Look (Rafat, 2026-12-21): two summer tee looks out, two Knight Slayer hoodie looks in,
+    // and the looks reordered so the same design never sits next to itself. Looks are matched by
+    // their first product; any look the store added itself keeps its place at the end.
+    if (done.indexOf("trylook-ks") < 0) {
+      var tl = ((db.pages || {}).home || {}).tryLook, sl = ((((seed || {}).pages || {}).home || {}).tryLook || {}).looks || [];
+      if (tl && Array.isArray(tl.looks)) {
+        var key = function (l) { return String(l.products || "").split(",")[0].trim(); };
+        var drop = ["starlight-oversized-t-shirt-black", "oversized-t-shirt-fearless-black"];
+        tl.looks = tl.looks.filter(function (l) { return drop.indexOf(key(l)) < 0; });
+        sl.forEach(function (l) {
+          if (/look-2[01]\.webp$/.test(l.image) && !tl.looks.some(function (x) { return key(x) === key(l); })) tl.looks.push(clone(l));
+        });
+        var rank = sl.map(key);
+        var pos = function (l) { var i = rank.indexOf(key(l)); return i < 0 ? 1e3 : i; };
+        tl.looks = tl.looks.map(function (l, i) { return { l: l, i: i }; })
+          .sort(function (a, b) { return pos(a.l) - pos(b.l) || a.i - b.i; }).map(function (x) { return x.l; });
+      }
+      done.push("trylook-ks");
       changed = true;
     }
     return changed;

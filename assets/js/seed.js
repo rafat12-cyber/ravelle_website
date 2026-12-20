@@ -270,17 +270,17 @@
       tryLook: {
         title: "Try the Look.", sub: "Eleven looks, styled head to toe. Tap a look to see the pieces.", panelTitle: "In this look", totalTitle: "Complete the look", cta: "Add full look to bag",
         looks: [
+          { name: "Knight Slayer Maroon", image: "assets/img/home/look-20.webp", imageAlt: "Model in the Knight Slayer oversized hoodie in deep maroon, seen from the back with the black Claw baggy trouser", products: "knight-slayer-overized-hoodie-solid-deep-maroon, claw-baggy-trouser-black" },
           { name: "Duel Sttrike Hoodie", image: "assets/img/home/look-15.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in burgundy, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-burgundy, baggy-trouser-black" },
           { name: "Fearless", image: "assets/img/home/look-16.webp", imageAlt: "Model in the Fearless oversized hoodie in washed emerald green with the black baggy trouser", products: "fearless-oversized-hoodie-washed-emerald-green, baggy-trouser-black" },
-          { name: "Knight Slayer", image: "assets/img/home/look-17.webp", imageAlt: "Model in the Knight Slayer oversized hoodie in black with black track trousers", products: "knight-slayer-overized-hoodie-solid-black" },
+          { name: "Knight Slayer White", image: "assets/img/home/look-21.webp", imageAlt: "Model walking in the Knight Slayer oversized hoodie in white with black baggy trousers", products: "knight-slayer-overized-hoodie-solid-white" },
           { name: "Duel Sttrike Hoodie", image: "assets/img/home/look-18.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in coffee, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-coffee, baggy-trouser-black" },
           { name: "Paradox", image: "assets/img/home/look-8.webp", imageAlt: "Model in the Paradox oversized T-shirt in cream with the black baggy trouser", products: "paradox-oversized-t-shirt-cream, baggy-trouser-black" },
-          { name: "Starlight Black", image: "assets/img/home/look-5.webp", imageAlt: "Model in the Starlight oversized T-shirt in black with the black baggy trouser", products: "starlight-oversized-t-shirt-black, baggy-trouser-black" },
+          { name: "Knight Slayer", image: "assets/img/home/look-17.webp", imageAlt: "Model in the Knight Slayer oversized hoodie in black with black track trousers", products: "knight-slayer-overized-hoodie-solid-black" },
           { name: "RVCHL Blue", image: "assets/img/home/look-11.webp", imageAlt: "Model in the RVCHL oversized T-shirt in ocean blue, seen from the back with the black baggy trouser", products: "rvchl-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
+          { name: "Dual Strike Black", image: "assets/img/home/look-19.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in black, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-black, baggy-trouser-black" },
           { name: "Fearless Blue", image: "assets/img/home/look-12.webp", imageAlt: "Model in the Fearless oversized T-shirt in ocean blue with the black baggy trouser", products: "fearless-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
-          { name: "Stride Out", image: "assets/img/home/look-6.webp", imageAlt: "Model in the Stride Out oversized T-shirt in blue with the black baggy trouser", products: "stride-out-oversized-t-shirt-blue, baggy-trouser-black" },
-          { name: "Fearless Black", image: "assets/img/home/look-13.webp", imageAlt: "Model in the Fearless oversized T-shirt in black with the black baggy trouser", products: "oversized-t-shirt-fearless-black, baggy-trouser-black" },
-          { name: "Trust Broken", image: "assets/img/home/look-19.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in black, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-black, baggy-trouser-black" }
+          { name: "Stride Out", image: "assets/img/home/look-6.webp", imageAlt: "Model in the Stride Out oversized T-shirt in blue with the black baggy trouser", products: "stride-out-oversized-t-shirt-blue, baggy-trouser-black" }
         ]
       },
       house: {
