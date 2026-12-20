@@ -18,8 +18,8 @@
 @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(assets/fonts/plex-mono-500-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 </style>
 <link rel="preload" as="image" href="assets/img/home/h-hero-hoodie.webp" fetchpriority="high">
-<link rel="stylesheet" href="assets/css/style.css?v=1186">
-<script>document.documentElement.classList.add("js");try{if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!/[?&](preview|edit)\b/.test(location.search))document.documentElement.classList.add("js-intro")}catch(e){}</script>
+<link rel="stylesheet" href="assets/css/style.css?v=1187">
+<script>document.documentElement.classList.add("js");try{if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!/[?&](preview|edit)\b/.test(location.search))document.documentElement.classList.add("js-intro")}catch(e){}window.RVHero=function(){document.documentElement.classList.add("hero-ok")};setTimeout(window.RVHero,2500)</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -48,7 +48,7 @@
 
 
     <figure class="hero__model">
-      <img src="assets/img/home/h-hero-hoodie.webp" fetchpriority="high" decoding="async" alt="Model in the white Fearless oversized hoodie and a grey beanie" width="847" height="1659" data-ci="hero.image" data-calt="hero.imageAlt">
+      <img src="assets/img/home/h-hero-hoodie.webp" onload="RVHero()" onerror="RVHero()" fetchpriority="high" decoding="async" alt="Model in the white Fearless oversized hoodie and a grey beanie" width="847" height="1659" data-ci="hero.image" data-calt="hero.imageAlt">
     </figure>
 
 
@@ -284,7 +284,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets/js/client.js?v=1186"></script>
-<script src="assets/js/store.js?v=1186"></script>
+<script src="assets/js/client.js?v=1187"></script>
+<script src="assets/js/store.js?v=1187"></script>
 </body>
 </html>

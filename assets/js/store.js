@@ -1183,6 +1183,75 @@
         buildSlats(main);
       });
     });
+    // Swipe (finger) or drag (mouse) the main photo left/right to see the next or previous photo.
+    // No arrows: the thumbnails show where you are. The next photo is loaded before it slides in.
+    (function swipe() {
+      var thumbs = $$(".pd__thumb", page);
+      if (!main || thumbs.length < 2) return;
+      var at = function () { return Math.max(0, thumbs.findIndex(function (t) { return t.classList.contains("is-on"); })); };
+      var x0 = 0, y0 = 0, dx = 0, id = null, mode = "", busy = false, wasZoom = false;
+      var img = function () { return $("#pdMain"); };
+      var put = function (el, x, anim) {
+        el.style.transition = anim ? "transform .26s cubic-bezier(.2,.7,.2,1)" : "none";
+        el.style.transform = x ? "translate3d(" + x + "px,0,0)" : "";
+      };
+      var after = function (el, fn) {
+        var done = false, go = function () { if (!done) { done = true; el.removeEventListener("transitionend", go); fn(); } };
+        el.addEventListener("transitionend", go); setTimeout(go, 320);
+      };
+      function show(i, dir) {
+        var el = img(), w = main.clientWidth, src = thumbs[i].dataset.src;
+        busy = true;
+        thumbs.forEach(function (x, k) { x.classList.toggle("is-on", k === i); });
+        var pre = new Image(); pre.src = src;
+        var ready = pre.decode ? pre.decode().catch(function () {}) : Promise.resolve();
+        put(el, -dir * w, true);
+        after(el, function () {
+          ready.then(function () {
+            el.src = src;
+            put(el, dir * w, false);
+            void el.offsetWidth; // start the slide-in from the other side
+            put(el, 0, true);
+            after(el, function () { el.style.transition = ""; busy = false; });
+          });
+        });
+      }
+      main.addEventListener("pointerdown", function (e) {
+        if (busy || id !== null || (e.pointerType === "mouse" && e.button !== 0) || !img()) return;
+        id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = "";
+      });
+      main.addEventListener("pointermove", function (e) {
+        if (e.pointerId !== id) return;
+        var mx = e.clientX - x0, my = e.clientY - y0;
+        if (!mode) {
+          if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+          mode = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+          if (mode === "y") { id = null; return; }
+          try { main.setPointerCapture(id); } catch (err) {}
+          wasZoom = main.classList.contains("is-zooming");
+          main.classList.remove("is-zooming"); main.classList.add("is-swiping");
+        }
+        var i = at(), edge = (mx > 0 && i === 0) || (mx < 0 && i === thumbs.length - 1);
+        dx = edge ? mx * 0.25 : mx; // a little give at the first and last photo
+        put(img(), dx, false);
+        e.preventDefault();
+      });
+      var end = function (e) {
+        if (e.pointerId !== id) return;
+        id = null;
+        if (mode !== "x") return;
+        main.classList.remove("is-swiping");
+        var i = at(), el = img(), dir = dx < 0 ? 1 : -1, n = i + dir;
+        if (Math.abs(dx) > Math.min(60, main.clientWidth * 0.15) && n >= 0 && n < thumbs.length && e.type !== "pointercancel") show(n, dir);
+        else { put(el, 0, true); after(el, function () { el.style.transition = ""; }); }
+        if (wasZoom && e.pointerType === "mouse" && main.matches(":hover")) main.classList.add("is-zooming");
+      };
+      main.addEventListener("pointerup", end);
+      main.addEventListener("pointercancel", end);
+      // a drag is not a click (no zoom toggle, no link)
+      main.addEventListener("click", function (e) { if (Math.abs(dx) > 8) { e.preventDefault(); e.stopPropagation(); dx = 0; } }, true);
+      main.addEventListener("dragstart", function (e) { e.preventDefault(); });
+    })();
     // 3x zoom that follows the pointer (mouse and trackpad only)
     if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
       main.classList.add("is-zoom");
@@ -2630,7 +2699,11 @@
   window.Ravelle.ready.then(reloadStore).then(function () {
     document.documentElement.classList.add("is-ready");
     var heroWord = $(".hero [data-scramble]");
-    setTimeout(function () { document.documentElement.classList.remove("js-intro"); }, 3600);
+    (function endIntro() { // the intro starts once the hero photo is in (hero-ok), then runs about 3.6s
+      var r = document.documentElement;
+      if (!r.classList.contains("hero-ok")) return setTimeout(endIntro, 100);
+      setTimeout(function () { r.classList.remove("js-intro"); }, 3600);
+    })();
     activate(homeView, heroWord); // the hero word eases in with CSS, never scrambles
     activate($("#footer"));
     route();

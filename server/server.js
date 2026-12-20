@@ -922,7 +922,7 @@ function serveIndex(req, res, p, search) {
   fs.readFile(path.join(ROOT, "index.html"), "utf8", function (err, html) {
     if (err) return text(res, 500, "Could not read the page.");
     var head = Core.headCode(db.settings), end = Core.siteCode(db.settings).bodyEnd;
-    html = Seo.announce(Seo.render(versioned(html), page), db.settings).replace("</head>", '<meta name="rv-code" content="server">\n' + head + "\n</head>")
+    html = Seo.announce(Seo.render(Seo.heroFirst(versioned(html), db), page), db.settings).replace("</head>", '<meta name="rv-code" content="server">\n' + head + "\n</head>")
       .replace(/<\/body>(?![\s\S]*<\/body>)/, end + "\n</body>");
     send(req, res, page.status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "X-Frame-Options": "SAMEORIGIN" }, html);
   });

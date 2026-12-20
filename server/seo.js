@@ -299,6 +299,21 @@ function render(html, head) {
     .replace(/<meta name="description" content="[^"]*">/i, '<meta name="description" content="' + esc(head.description) + '">\n<meta name="rv-routes" content="path">\n' + tags.filter(Boolean).join("\n"));
 }
 
+// The home hero photo set in Admin, written straight into the page so the browser never shows the photo
+// that index.html ships with first (and then swaps it). The preload link points at the same photo.
+function heroFirst(html, db) {
+  var hero = ((db.pages || {}).home || {}).hero || {}, src = hero.image;
+  if (!src || typeof src !== "string") return html;
+  var a = esc(src);
+  return html
+    .replace(/(<link rel="preload" as="image" href=")[^"]*(")/, function (m, x, y) { return x + a + y; })
+    .replace(/(<figure class="hero__model">\s*<img )([^>]*)>/, function (m, pre, attrs) {
+      attrs = attrs.replace(/\s(?:srcset|sizes)="[^"]*"/g, "").replace(/(^|\s)src="[^"]*"/, function (m2, sp) { return sp + 'src="' + a + '"'; });
+      if (hero.imageAlt) attrs = attrs.replace(/(^|\s)alt="[^"]*"/, function (m2, sp) { return sp + 'alt="' + esc(hero.imageAlt) + '"'; });
+      return pre + attrs + ">";
+    });
+}
+
 // --- Sitemap and robots ------------------------------------------------------------------------
 function sitemap(db, base) {
   var day = function (t) { return new Date(t || Date.now()).toISOString().slice(0, 10); };
@@ -394,4 +409,4 @@ function announce(html, settings) {
   return html.replace('<p class="announce mono" id="announce" hidden></p>', '<p class="announce mono" id="announce"' + (style ? ' style="' + esc(style) + '"' : "") + ">" + esc(text) + "</p>");
 }
 
-module.exports = { announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };
+module.exports = { heroFirst: heroFirst, announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };
