@@ -2888,7 +2888,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3004,6 +3004,43 @@
     if (done.indexOf("rvl-skus") < 0) {
       renumberSkus(db);
       done.push("rvl-skus");
+      changed = true;
+    }
+    // Hoodie category, its size chart and 9 oversized hoodies (Dec 2026), added to
+    // stores that don't have them yet. A category or product that is already
+    // there by slug is left alone, so a store that made them in the admin keeps its own.
+    if (done.indexOf("hoodies") < 0) {
+      var hs = (seed.categories || []).filter(function (c) { return c.slug === "hoodie"; })[0];
+      var hc = (db.categories || []).filter(function (c) { return c.slug === "hoodie"; })[0];
+      if (!hc && hs) {
+        hc = clone(hs);
+        if (db.categories.some(function (c) { return c.id === hc.id; })) hc.id = "cat_hoodie_" + Date.now().toString(36);
+        if (db.categories.some(function (c) { return int(c.code, 0) === int(hc.code, 0); })) delete hc.code;
+        db.categories.push(hc);
+        ensureCatCodes(db);
+      }
+      var hmap = {};
+      if (hs && hc) hmap[hs.id] = hc.id;
+      (seed.sizeCharts || []).forEach(function (t) { if (t.id === "sc_5fcf7ec54882" && !db.sizeCharts.some(function (x) { return x.id === t.id || String(x.name).toLowerCase() === String(t.name).toLowerCase(); })) db.sizeCharts.push(clone(t)); });
+      var chart = db.sizeCharts.filter(function (x) { return x.id === "sc_5fcf7ec54882" || String(x.name).toLowerCase() === "oversized hoodie"; })[0];
+      var hslugs = {};
+      (db.products || []).forEach(function (p) { hslugs[p.slug] = 1; });
+      var cids = {};
+      (db.categories || []).forEach(function (c) { cids[c.id] = 1; });
+      (seed.products || []).forEach(function (p) {
+        if (!hs || p.categoryIds.indexOf(hs.id) < 0 || hslugs[p.slug]) return;
+        var np = clone(p);
+        np.categoryIds = np.categoryIds.map(function (id) { return hmap[id] || id; }).filter(function (id) { return cids[id]; });
+        np.sizeChartId = chart ? chart.id : "";
+        db.products.push(np);
+      });
+      renumberSkus(db);
+      var hmen = ((db.menus || {}).header || []).filter(function (m) { return m.id === "mi_men"; })[0];
+      if (hmen) {
+        hmen.children = hmen.children || [];
+        if (!hmen.children.some(function (i) { return i.url === "#category/hoodie"; })) hmen.children.push({ id: "mi_hoodie", label: "Hoodie", url: "#category/hoodie", children: [] });
+      }
+      done.push("hoodies");
       changed = true;
     }
     return changed;

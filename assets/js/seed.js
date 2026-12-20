@@ -1,5 +1,6 @@
 // Starting data for a new store: settings, categories, variations, the 41
-// products from the October 2026 shoot, 17 winter jackets and sweatshirts, page content and menus.
+// products from the October 2026 shoot, 17 winter jackets and sweatshirts,
+// 9 oversized hoodies, page content and menus.
 // The server copies this into data/db.json on first run; the demo copies it
 // into the browser. Edit the live data from the admin panel, not here.
 (function (root, factory) {
@@ -25,6 +26,7 @@
     ["denim-pant", "Denim pant", "men", 6, "", ""],
     ["jacket", "Jacket", "men", 7, "", "Suede leather and old money check jackets."],
     ["sweat-shirt", "Sweat shirt", "men", 8, "", "Half-zip sweatshirts, warm and easy to wear."],
+    ["hoodie", "Hoodie", "men", 9, "", "Oversized hoodies in one-side brushed fabric."],
     ["women", "Women", null, 2, "assets/img/c-blue.webp", "The women's line is on its way."],
     ["the-house", "The House", null, 3, "assets/img/home/h-collage-b.webp", "Five collections from Ravelle, each with its own mood."],
     ["nior-division", "Nior Division", "the-house", 1, "assets/img/home/h-house-1.webp", "Dark washes for the after hours."],
@@ -45,6 +47,10 @@
     return { id: "cat_" + c[0].replace(/-/g, "_"), slug: c[0], name: c[1], parentId: c[2] ? "cat_" + c[2].replace(/-/g, "_") : null,
       order: c[3], image: c[4], description: c[5], seoText: SEO_TEXT[c[0]] || "", seoTitle: SEO_TITLE[c[0]] || "", createdAt: T0 };
   });
+  // Category numbers for SKUs (RVL-<no.>-…), the same as on the live store
+  var CODES = ["men", "t-shirt", "polo", "half-shirt", "full-shirt", "trouser", "denim-pant", "jacket", "sweat-shirt", "women",
+    "the-house", "nior-division", "saint-sinners", "essential", "obsedian", "monarch-drop", "hoodie"];
+  categories.forEach(function (c) { c.code = CODES.indexOf(c.slug) + 1; });
 
   var attributes = [
     { id: "att_size", name: "Size", type: "button", values: ["S", "M", "L", "XL", "2XL", "3XL"].map(function (v) { return { label: v }; }), createdAt: T0 },
@@ -177,6 +183,37 @@
       attributes: [{ name: "Size", values: r[10].map(function (v) { return v[0]; }) }],
       variants: r[10].map(function (v) { return { id: "var_w" + i + "_" + v[0].toLowerCase(), sku: r[6] + "-" + v[0], options: { Size: v[0] }, price: null, stock: v[1] }; }),
       createdAt: Date.UTC(2026, 10, 12) - i * 36e5, updatedAt: Date.UTC(2026, 10, 12)
+    });
+  });
+
+  // Oversized hoodies (December 2026), copied from the live ravellebd.com
+  // store where they were added in the admin: names, text, photos, stock and
+  // the "Oversized Hoodie" size chart as they are there. Live stores that
+  // started before them get any that are missing once through core upgradeDb
+  // ("hoodies"); a store that already has a slug keeps its own.
+  var HOODIE_CHART = { id: "sc_5fcf7ec54882", name: "Oversized Hoodie", title: "Oversized Hoodie", unit: "inch", note: "",
+    columns: ["Size", "Chest", "Length", "Sleeve"], rows: [["M", "42", "27", "9.5"], ["L", "44", "28", "10"], ["XL", "46", "29", "10.5"], ["XXL", "48", "30", "11"]],
+    createdAt: Date.UTC(2026, 11, 1), updatedAt: Date.UTC(2026, 11, 1) };
+  var HOODIES = [
+    ["fearless-oversized-hoodie-black-acid-washed", "Fearless Oversized Hoodie – Black Acid Washed", 5, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-marron-acid-washed", "Fearless Oversized Hoodie – Marron Acid Washed", 5, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-washed-emerald-green", "Fearless Oversized Hoodie – Washed Emerald Green", 5, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-washed-emerald-green-copy", "Fearless Oversized Hoodie – Solid Black", 4, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-solid-black-copy", "RVCHL Dual Strike Overized Hoodie - Solid White", 6, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["rvchl-dual-strike-overized-hoodie-solid-black", "RVCHL Dual Strike Overized Hoodie - Solid Black", 5, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 9], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["rvchl-dual-strike-overized-hoodie-solid-coffee", "RVCHL Dual Strike Overized Hoodie - Solid Coffee", 6, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["rvchl-dual-strike-overized-hoodie-solid-burgundy", "RVCHL Dual Strike Overized Hoodie - Solid Burgundy", 5, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie", "the-house"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["knight-slayer-overized-hoodie-solid-black", "Knight Slayer Overized Hoodie - Solid Black", 6, "Knight Slayer Overized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]]
+  ];
+  HOODIES.forEach(function (r, i) {
+    products.push({
+      id: "prd_" + r[0].replace(/-/g, "_"), slug: r[0], sku: "RV-HOD-" + (i + 1), status: "published",
+      name: r[1], color: "", hex: "#2b2c2e", price: 1450, comparePrice: null, description: r[3], details: r[4].slice(),
+      images: photos(r[0], r[2]), sizeGuide: "", sizeChartId: HOODIE_CHART.id,
+      categoryIds: r[5].map(function (s) { return "cat_" + s.replace(/-/g, "_"); }), isNew: true, featured: true, trackStock: true, stock: 0,
+      attributes: [{ name: "Size", values: r[6].map(function (v) { return v[0]; }) }],
+      variants: r[6].map(function (v) { return { id: "var_h" + i + "_" + v[0].toLowerCase(), sku: "RV-HOD-" + (i + 1) + "-" + v[0], options: { Size: v[0] }, price: null, stock: v[1] }; }),
+      createdAt: Date.UTC(2026, 11, 1) + i * 36e5, updatedAt: Date.UTC(2026, 11, 1) + i * 36e5
     });
   });
 
@@ -350,7 +387,7 @@
       { id: "mi_men", label: "Men", url: "#category/men", image: "assets/img/menu-men.webp", children: [
         catLink("t-shirt", "T-shirt"), catLink("polo", "Polo"), catLink("half-shirt", "Half shirt"),
         catLink("full-shirt", "Full shirt"), catLink("trouser", "Trouser"), catLink("denim-pant", "Denim pant"),
-        catLink("jacket", "Jacket"), catLink("sweat-shirt", "Sweat shirt")
+        catLink("jacket", "Jacket"), catLink("sweat-shirt", "Sweat shirt"), catLink("hoodie", "Hoodie")
       ] },
       { id: "mi_women", label: "Women", url: "#category/women", children: [] },
       { id: "mi_newin", label: "New in", url: "#new-in", children: [] },
@@ -380,7 +417,7 @@
   ];
 
   return {
-    version: 2, settings: settings, categories: categories, attributes: attributes, products: products, sizeCharts: [],
+    version: 2, settings: settings, categories: categories, attributes: attributes, products: products, sizeCharts: [HOODIE_CHART],
     pages: pages, menus: menus, coupons: coupons, counters: { order: 1000 }
   };
 });
