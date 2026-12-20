@@ -1244,10 +1244,15 @@ a.contact__card:hover, button.contact__card:hover { transform: translateY(-2px);
   .stores, .fr { gap: 36px; }
 }
 
-/* Category pages: the second photo shows on hover */
-.card__img--alt { opacity: 0; transition: opacity .45s var(--ease) !important; }
-@media (hover: hover) {
-  #shopGrid .card:hover .card__img--alt { opacity: 1; }
+/* Product cards: the 2nd photo fades in on hover (mouse) or while a finger rests on the card
+   (.is-alt, store.js), and fades out again when the pointer/finger leaves. Both photos sit
+   in the same box and only opacity changes, so nothing moves or overlaps. */
+.card__img--alt { opacity: 0; pointer-events: none; transform: none !important; transition: opacity .35s ease !important; }
+.card img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.card.is-alt .card__img--alt, #shopGrid .card.is-alt .card__img--alt { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .card:hover .card__img--alt, #shopGrid .card:hover .card__img--alt { opacity: 1; }
+  .card:has(.card__img--alt):hover > .card__img:not(.card__img--alt) { transform: none; }
 }
 
 /* Product page: 3x zoom under the pointer */

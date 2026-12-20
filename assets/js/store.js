@@ -87,7 +87,7 @@
     return (
       '<a class="card' + (soldOut(p) ? " is-out" : "") + '" data-line="' + esc(p.line) + '" href="#product/' + p.slug + '" style="--tone:' + esc(p.hex || "#7b7e83") + '">' +
         (img ? '<img class="card__img" src="' + esc(img) + '"' + imgSet(img, 360, 690, CARD_SIZES) + ' alt="' + esc(p.name) + '" loading="' + (i < 4 ? "eager" : "lazy") + '" decoding="async">' : "") +
-        (shop && img && p.images[1] ? '<img class="card__img card__img--alt" src="' + esc(p.images[1]) + '"' + imgSet(p.images[1], 360, 690, CARD_SIZES) + ' alt="" aria-hidden="true" loading="lazy">' : "") +
+        (img && p.images[1] ? '<img class="card__img card__img--alt" src="' + esc(p.images[1]) + '"' + imgSet(p.images[1], 360, 690, CARD_SIZES) + ' alt="" aria-hidden="true" loading="lazy" decoding="async" draggable="false">' : "") +
         '<span class="card__type" aria-hidden="true">' + esc(p.line || p.name) + "<small>" + esc(p.color) + "</small></span>" +
         '<span class="card__top">' + (soldOut(p) ? '<span class="chip chip--out">Sold out</span>' : off ? '<span class="chip">−' + off + "%</span>" : p.isNew ? '<span class="chip">New</span>' : "<span></span>") +
           '<button class="card__fav" type="button" data-save="' + p.id + '" aria-pressed="' + (saved.indexOf(p.id) > -1) + '" aria-label="Save ' + esc(p.name) + '">' + heart(12) + "</button></span>" +
@@ -110,6 +110,20 @@
   // "Fearless Oversized T-shirt – Black" shows as "Fearless Oversized T-shirt" with the colour beneath.
   function shortName(p) { return p.color ? p.name.replace(new RegExp("\\s*[–-]\\s*" + p.color.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i"), "") : p.name; }
   function grid(list) { return list.map(function (p, i) { return card(p, i, false); }).join(""); }
+
+  // Product cards show their 2nd photo while a finger rests on them (the mouse uses :hover);
+  // lifting the finger, scrolling away or leaving brings the 1st photo back.
+  (function () {
+    var on = null;
+    function off() { if (on) { on.classList.remove("is-alt"); on = null; } }
+    document.addEventListener("touchstart", function (e) {
+      var c = e.target.closest && e.target.closest(".card");
+      off();
+      if (c && c.querySelector(".card__img--alt")) { on = c; c.classList.add("is-alt"); }
+    }, { passive: true });
+    ["touchend", "touchcancel", "touchmove", "scroll"].forEach(function (t) { document.addEventListener(t, off, { passive: true, capture: t === "scroll" }); });
+    window.addEventListener("pagehide", off);
+  })();
 
   // A photo that can't load gives way to the colour card behind it.
   function guardImages(root) {
