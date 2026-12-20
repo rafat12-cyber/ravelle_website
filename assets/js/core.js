@@ -3063,26 +3063,26 @@
       done.push("men-winter-first");
       changed = true;
     }
-    // New trousers (Rafat, 2026-12-21): Baggy Trouser White, Velocity and Claw. Only the ones missing
-    // by slug are added, each right after the one before it in the seed (so after the live trousers).
+    // New trousers (Rafat, 2026-12-21): Rising Sight (black, white), Baggy Trouser White, Velocity and Claw.
+    // Only the ones missing by slug are added.
     if (done.indexOf("trousers-26") < 0) {
       var tslugs = {}, bySlug = {}, tmap = {};
       (db.products || []).forEach(function (p) { tslugs[p.slug] = 1; });
       (db.categories || []).forEach(function (c) { bySlug[c.slug] = c.id; });
       (seed.categories || []).forEach(function (c) { if (bySlug[c.slug]) tmap[c.id] = bySlug[c.slug]; });
-      var tprev = null;
-      (seed.products || []).forEach(function (p) {
-        if (p.categoryIds.indexOf("cat_trouser") < 0) return;
-        if (tslugs[p.slug]) { tprev = p.slug; return; }
-        if (["baggy-trouser-white", "velocity-baggy-trouser-black", "claw-baggy-trouser-black"].indexOf(p.slug) < 0) return;
+      // they go first in Trouser (Rafat), in seed order, before the trousers the store already has
+      var tnew = (seed.products || []).filter(function (p) {
+        return ["rising-sight-trouser-black", "rising-sight-trouser-white", "baggy-trouser-white", "velocity-baggy-trouser-black", "claw-baggy-trouser-black"].indexOf(p.slug) > -1 && !tslugs[p.slug];
+      }).map(function (p) {
         var np = clone(p);
         np.categoryIds = np.categoryIds.map(function (id) { return tmap[id]; }).filter(Boolean);
         np.createdAt = np.updatedAt = Date.now();
-        var at = tprev ? db.products.map(function (x) { return x.slug; }).indexOf(tprev) + 1 : 0;
-        if (at < 1) db.products.push(np); else db.products.splice(at, 0, np);
-        tslugs[p.slug] = 1;
-        tprev = p.slug;
+        return np;
       });
+      var tcat = bySlug.trouser;
+      var tat = tcat ? db.products.map(function (x) { return (x.categoryIds || []).indexOf(tcat) > -1; }).indexOf(true) : -1;
+      if (tat < 0) tat = db.products.length;
+      Array.prototype.splice.apply(db.products, [tat, 0].concat(tnew));
       renumberSkus(db);
       done.push("trousers-26");
       changed = true;

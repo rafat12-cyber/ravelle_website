@@ -68,7 +68,7 @@
   var TYPE = {
     tee: { name: function (line, color) { return line + " Oversized T-shirt – " + color; }, cat: "cat_t_shirt" },
     shirt: { name: function (line, color) { return "Boxy Fitted Shirt – " + color; }, cat: "cat_half_shirt" },
-    trouser: { name: function (line, color) { return (line === "Baggy Trouser" ? "" : line + " ") + "Baggy Trouser – " + color; }, cat: "cat_trouser" }
+    trouser: { name: function (line, color) { return (/Trouser$/.test(line) ? line : line + " Baggy Trouser") + " – " + color; }, cat: "cat_trouser" }
   };
   var LINE = {
     "Fearless": { code: "FRL", about: "Cracked Fearless chest print on a dip-dyed, sun-faded body. Oversized fit with a dropped shoulder." },
@@ -86,6 +86,7 @@
     "Halo": { code: "HAL", about: "Round Halo graphic on an acid-washed, oversized body." },
     "Boxy Fitted Shirt": { code: "BXS", type: "shirt", about: "Short-sleeve shirt with a boxy, relaxed fit, an open collar and an all-over print." },
     "Baggy Trouser": { code: "BGT", type: "trouser", about: "Wide, baggy-fit trouser with a relaxed, full-length leg." },
+    "Rising Sight Trouser": { code: "RST", type: "trouser", about: "Wide, baggy-fit trouser with an elastic drawstring waist and pairs of gothic crosses printed down the legs." },
     "Velocity": { code: "VLC", type: "trouser", about: "Wide, baggy-fit trouser with an elastic drawstring waist. Three bold stripes and an RVCHL panel run down the legs." },
     "Claw": { code: "CLW", type: "trouser", about: "Wide, baggy-fit trouser with an elastic drawstring waist. Sharp claw stripes at the hem and an RVCHL mark at the hip." }
   };
@@ -134,11 +135,13 @@
     ["Boxy Fitted Shirt", "Coral Wave", "#c98a7c", 850, 1290, "boxy-fitted-shirt-coral-wave", photos("shirt-coral-wave", 3), true, false],
     ["Boxy Fitted Shirt", "Sage Garden", "#8d958c", 850, 1290, "boxy-fitted-shirt-sage-garden", photos("shirt-sage-garden", 4), true, true],
     ["Boxy Fitted Shirt", "Mono Bloom", "#e9e6df", 850, 1290, "boxy-fitted-shirt-mono-bloom", photos("shirt-mono-bloom", 4), true, false],
-    ["Baggy Trouser", "Black", "#1f2022", 990, 1390, "baggy-trouser-black", photos("baggy-trouser-black-c", 3), true, true],
-    ["Baggy Trouser", "Charcoal", "#45474b", 990, 1390, "baggy-trouser-charcoal", photos("baggy-trouser-charcoal-c", 4), true, false],
+    ["Rising Sight Trouser", "Black", "#1f2022", 990, 1390, "rising-sight-trouser-black", photos("rising-sight-trouser-black", 5), true, true, 10],
+    ["Rising Sight Trouser", "White", "#ecebe6", 990, 1390, "rising-sight-trouser-white", photos("rising-sight-trouser-white", 4), true, true, 10],
     ["Baggy Trouser", "White", "#ecebe6", 990, 1390, "baggy-trouser-white", photos("baggy-trouser-white", 5), true, true, 10],
     ["Velocity", "Black", "#1f2022", 990, 1390, "velocity-baggy-trouser-black", photos("velocity-baggy-trouser-black", 5), true, true, 10],
-    ["Claw", "Black", "#1f2022", 990, 1390, "claw-baggy-trouser-black", photos("claw-baggy-trouser-black", 4), true, true, 10]
+    ["Claw", "Black", "#1f2022", 990, 1390, "claw-baggy-trouser-black", photos("claw-baggy-trouser-black", 4), true, true, 10],
+    ["Baggy Trouser", "Black", "#1f2022", 990, 1390, "baggy-trouser-black", photos("baggy-trouser-black-c", 3), true, true, [12, 18, 14, 6]],
+    ["Baggy Trouser", "Charcoal", "#45474b", 990, 1390, "baggy-trouser-charcoal", photos("baggy-trouser-charcoal-c", 4), true, false, [18, 24, 20, 12]]
   ];
   var SIZES = ["M", "L", "XL", "2XL"];
   var STOCK = { M: 18, L: 24, XL: 20, "2XL": 12 };
@@ -151,7 +154,7 @@
       images: r[6], sizeGuide: "assets/img/size-guide-sample.webp",
       categoryIds: ["cat_men", type.cat], isNew: r[7], featured: r[8], trackStock: true, stock: 0,
       attributes: [{ name: "Size", values: SIZES.slice() }],
-      variants: SIZES.map(function (s) { return { id: "var_" + i + "_" + s.toLowerCase(), sku: sku + "-" + s, options: { Size: s }, price: null, stock: r[9] != null ? r[9] : STOCK[s] - (i % 4) * 2 }; }),
+      variants: SIZES.map(function (s) { return { id: "var_" + i + "_" + s.toLowerCase(), sku: sku + "-" + s, options: { Size: s }, price: null, stock: Array.isArray(r[9]) ? r[9][SIZES.indexOf(s)] : r[9] != null ? r[9] : STOCK[s] - (i % 4) * 2 }; }),
       createdAt: T0 - i * 36e5, updatedAt: T0
     };
   });
