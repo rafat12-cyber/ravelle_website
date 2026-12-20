@@ -208,11 +208,13 @@
     ["rvchl-dual-strike-overized-hoodie-solid-coffee", "RVCHL Dual Strike Overized Hoodie - Solid Coffee", 6, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
     ["rvchl-dual-strike-overized-hoodie-solid-burgundy", "RVCHL Dual Strike Overized Hoodie - Solid Burgundy", 5, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie", "the-house"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]]
   ];
+  // Photo file names when they differ from the slug (front first, back second)
+  var HOODIE_PHOTOS = { "knight-slayer-overized-hoodie-solid-white": "ks-hoodie-white", "knight-slayer-overized-hoodie-solid-deep-maroon": "ks-hoodie-deep-maroon", "knight-slayer-overized-hoodie-solid-coffee": "ks-hoodie-coffee" };
   HOODIES.forEach(function (r, i) {
     products.push({
       id: "prd_" + r[0].replace(/-/g, "_"), slug: r[0], sku: "RV-HOD-" + (i + 1), status: "published",
       name: r[1], color: "", hex: "#2b2c2e", price: 1450, comparePrice: null, description: r[3], details: r[4].slice(),
-      images: photos(r[0], r[2]), sizeGuide: "", sizeChartId: HOODIE_CHART.id,
+      images: photos(HOODIE_PHOTOS[r[0]] || r[0], r[2]), sizeGuide: "", sizeChartId: HOODIE_CHART.id,
       categoryIds: r[5].map(function (s) { return "cat_" + s.replace(/-/g, "_"); }), isNew: true, featured: true, trackStock: true, stock: 0,
       attributes: [{ name: "Size", values: r[6].map(function (v) { return v[0]; }) }],
       variants: r[6].map(function (v) { return { id: "var_h" + i + "_" + v[0].toLowerCase(), sku: "RV-HOD-" + (i + 1) + "-" + v[0], options: { Size: v[0] }, price: null, stock: v[1] }; }),
