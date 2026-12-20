@@ -277,7 +277,7 @@
       },
       poster: {
         kicker: "Up to 31% off", title: "Raining offers\nfor hot summer", cta: "Shop the sale", ctaLink: "#on-sale",
-        image: "assets/img/home/h-poster-fearless.webp", imageAlt: "Model in the Fearless oversized T-shirt in yellow with black baggy trousers, in front of a Fearless flag",
+        image: "assets/img/home/h-poster-duo.webp", imageAlt: "Two models in the Fearless oversized T-shirt, in black and in ocean blue",
         marqueeTop: "RAINING OFFERS FOR HOT SUMMER", marqueeBottom: "OWN THE STREET"
       },
       arrivals: {
@@ -293,11 +293,11 @@
         ]
       },
       lookbook: {
-        marqueeBack: "FRESH FITS FOR YOUR NEXT MOVE", marqueeFront: "YOUR NEXT MOVE",
+        marqueeBack: "WINTER 26/27 · LAYER UP", marqueeFront: "STAY WARM",
         looks: [
-          { image: "assets/img/home/lb-1.webp", name: "Fearless tee\nOcean blue" },
-          { image: "assets/img/home/lb-2.webp", name: "Brand New Day tee\nBlack" },
-          { image: "assets/img/home/lb-3.webp", name: "Starlight tee\nBlack" }
+          { image: "assets/img/home/lb-4.webp", name: "Fearless hoodie\nBlack" },
+          { image: "assets/img/home/lb-5.webp", name: "Experimental hoodie\nDrop 3" },
+          { image: "assets/img/home/lb-6.webp", name: "Dual Strike hoodie\nBlack" }
         ]
       },
       categories: { eyebrow: "Shop men" },
