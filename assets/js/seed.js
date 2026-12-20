@@ -134,8 +134,8 @@
     ["Boxy Fitted Shirt", "Coral Wave", "#c98a7c", 850, 1290, "boxy-fitted-shirt-coral-wave", photos("shirt-coral-wave", 3), true, false],
     ["Boxy Fitted Shirt", "Sage Garden", "#8d958c", 850, 1290, "boxy-fitted-shirt-sage-garden", photos("shirt-sage-garden", 4), true, true],
     ["Boxy Fitted Shirt", "Mono Bloom", "#e9e6df", 850, 1290, "boxy-fitted-shirt-mono-bloom", photos("shirt-mono-bloom", 4), true, false],
-    ["Baggy Trouser", "Black", "#1f2022", 990, 1390, "baggy-trouser-black", photos("baggy-trouser-black", 3), true, true],
-    ["Baggy Trouser", "Charcoal", "#45474b", 990, 1390, "baggy-trouser-charcoal", photos("baggy-trouser-charcoal", 4), true, false],
+    ["Baggy Trouser", "Black", "#1f2022", 990, 1390, "baggy-trouser-black", photos("baggy-trouser-black-c", 3), true, true],
+    ["Baggy Trouser", "Charcoal", "#45474b", 990, 1390, "baggy-trouser-charcoal", photos("baggy-trouser-charcoal-c", 4), true, false],
     ["Baggy Trouser", "White", "#ecebe6", 990, 1390, "baggy-trouser-white", photos("baggy-trouser-white", 5), true, true, 10],
     ["Velocity", "Black", "#1f2022", 990, 1390, "velocity-baggy-trouser-black", photos("velocity-baggy-trouser-black", 5), true, true, 10],
     ["Claw", "Black", "#1f2022", 990, 1390, "claw-baggy-trouser-black", photos("claw-baggy-trouser-black", 4), true, true, 10]

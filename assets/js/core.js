@@ -2888,7 +2888,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3085,6 +3085,17 @@
       });
       renumberSkus(db);
       done.push("trousers-26");
+      changed = true;
+    }
+    // Black and Charcoal trouser photos re-cropped to show only the trouser (Rafat, 2026-12-21).
+    // Only photo paths that still point at the old files are swapped; uploads are left alone.
+    if (done.indexOf("trouser-crops") < 0) {
+      (db.products || []).forEach(function (p) {
+        p.images = (p.images || []).map(function (src) {
+          return String(src).replace(/^(assets\/img\/products\/baggy-trouser-(?:black|charcoal))-(\d)\.webp$/, "$1-c-$2.webp");
+        });
+      });
+      done.push("trouser-crops");
       changed = true;
     }
     return changed;
