@@ -215,7 +215,7 @@
   }
   // Recommended size and file weight for each image slot, so uploads stay sharp and fast
   const IMG_SPECS = [
-    [/^hero\.image$/, 1200, 1212, "see-through background (PNG or WebP cutout)", 250],
+    [/^hero\.image$/, 900, 1500, "tall cutout, see-through background, head at the very top; the bottom is cropped to fit the screen", 200],
     [/^tryLook\.looks\.\d+\.image$/, 400, 1200, "model cutout with a see-through background", 80],
     [/^house\.card\d+\.image$/, 900, 1200, "3:4 photo", 150],
     [/^poster\.image$/, 900, 1125, "4:5 photo", 200],
