@@ -135,14 +135,16 @@
           c.width = w; c.height = h;
           const g0 = c.getContext("2d"); g0.imageSmoothingQuality = "high"; g0.drawImage(img, 0, 0, w, h);
           let out = c.toDataURL("image/webp", 0.88);
-          if (out.indexOf("data:image/webp") !== 0) out = c.toDataURL(file.type === "image/png" ? "image/png" : "image/jpeg", 0.86);
-          // A 600 px wide copy for phones and product cards (saved next to the photo as <name>-s.webp)
+          // iPhone Safari can't make WebP: photos become an optimised JPG instead (PNG cutouts keep their see-through background)
+          const webp = out.indexOf("data:image/webp") === 0, jpg = !webp && file.type !== "image/png";
+          if (!webp) out = jpg ? c.toDataURL("image/jpeg", 0.82) : c.toDataURL("image/png");
+          // A 600 px wide copy for phones and product cards (saved next to the photo as <name>-s.webp, or -s.jpg from an iPhone)
           let small = "";
-          if (w > 760 && out.indexOf("data:image/webp") === 0) {
+          if (w > 760 && (webp || jpg)) {
             const sw = 600, sh = Math.round(h * sw / w), c2 = document.createElement("canvas");
             c2.width = sw; c2.height = sh;
             const g = c2.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, sw, sh);
-            small = c2.toDataURL("image/webp", 0.84);
+            small = webp ? c2.toDataURL("image/webp", 0.84) : c2.toDataURL("image/jpeg", 0.8);
           }
           // Keep the original when it is already smaller.
           const keepOrig = !(out.length < fr.result.length || scale < 1);
@@ -1211,12 +1213,10 @@
           <div class="card"><div class="card__head"><h2 class="h2">Categories</h2><a class="btn btn--link" href="#/categories">Manage</a></div>
             <div class="tree">${catTree(store.categories).map(({ c, depth }) => `<label class="check" style="padding-left:${depth * 18}px"><input type="checkbox" name="cat" value="${c.id}" ${draft.categoryIds.indexOf(c.id) > -1 ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</div></div>
           <div class="card"><h2 class="h2">Style</h2>
-            <label class="field"><span>Line / collection label</span><input class="input" name="line" value="${esc(draft.line || "")}" placeholder="Fearless"><small>Used for the filter chips on the shop page.</small></label>
+            <label class="field"><span>Line / collection label</span><input class="input" name="line" value="${esc(draft.line || "")}" placeholder="Fearless"><small>Shown on the product card when it has no photo.</small></label>
             <div class="row row--2"><label class="field"><span>Colour name</span><input class="input" name="color" value="${esc(draft.color || "")}" placeholder="Black"></label>
             <label class="field"><span>Colour</span><input class="input" name="hex" type="color" value="${esc(draft.hex || "#7b7e83")}" style="padding:2px"></label></div>
-            <div class="field"><span>Shop filter colour</span><input type="hidden" name="colorGroup" value="${esc(draft.colorGroup || "")}">
-              <div class="chips" id="cgPick">${[["", "Auto"]].concat(FILTER_COLORS).map(([n, h]) => `<button type="button" class="chipbtn${(draft.colorGroup || "") === n ? " is-on" : ""}" data-cg="${esc(n)}">${h ? `<span class="sw" style="background:${h}"></span>` : ""}${esc(n || "Auto")}</button>`).join("")}</div>
-              <small>The colour this product is listed under in the shop's colour filter. Auto picks it from the colour name.</small></div></div>
+            <input type="hidden" name="colorGroup" value="${esc(draft.colorGroup || "")}"></div>
           <div class="card"><h2 class="h2">Web address</h2><label class="field"><span>Slug</span><input class="input" name="slug" value="${esc(draft.slug || "")}" placeholder="Made from the name"><small>ravellebd.com/product/<b>${esc(draft.slug || "…")}</b></small></label></div>
           <div class="card"><h2 class="h2">Search engines</h2>
             <label class="field"><span>Title in Google</span><input class="input" name="seoTitle" maxlength="80" value="${esc(draft.seoTitle || "")}" placeholder="${esc(draft.name || "Product name")}"><small>Leave empty to use the product name. " | Ravelle" is added.</small></label>
@@ -1317,7 +1317,7 @@
     };
     $("[name=trackStock]", form).onchange = drawVariants;
     drawAttrs();
-    $("#cgPick", form).onclick = (e) => {
+    if ($("#cgPick", form)) $("#cgPick", form).onclick = (e) => {
       const btn = e.target.closest("[data-cg]");
       if (!btn) return;
       $("[name=colorGroup]", form).value = btn.dataset.cg;

@@ -74,7 +74,10 @@
   // If a small copy is missing the server sends the full photo, so a new photo never shows as broken.
   // Photos uploaded in the admin get a 600 px "-s" copy too (older uploads fall back to the full photo)
   var SMALL_RE = /^(\/?assets\/img\/(?:products\/[\w.-]+|home\/look-\d+)|\/uploads\/(?:\d{4}\/\d{2}\/)?[\w-]+)\.webp$/;
-  function smallOf(src) { var m = SMALL_RE.exec(src || ""); return m && !/-s$/.test(m[1]) ? m[1] + "-s.webp" : ""; }
+  function smallOf(src) {
+    var m = SMALL_RE.exec(src || ""); if (m && !/-s$/.test(m[1])) return m[1] + "-s.webp";
+    m = /^(\/uploads\/(?:\d{4}\/\d{2}\/)?[\w-]+-o)\.jpg$/.exec(src || ""); return m ? m[1] + "-s.jpg" : "";
+  }
   function imgSet(src, smallW, fullW, sizes) {
     var s = smallOf(src);
     return s ? ' srcset="' + esc(s) + " " + smallW + "w, " + esc(src) + " " + fullW + 'w" sizes="' + sizes + '"' : "";
@@ -858,18 +861,15 @@
     var base = opts.list;
     head(opts.crumb, opts.title, opts.sub || base.length + (base.length === 1 ? " piece" : " pieces") + ". Prices in BDT.");
     var subcats = opts.cat ? S.categories.filter(function (c) { return c.parentId === opts.cat.id && productsIn(c).length; }) : [];
-    var lines = [];
-    base.forEach(function (p) { if (p.line && lines.indexOf(p.line) < 0) lines.push(p.line); });
-    var chips = subcats.length > 1 ? subcats.map(function (c) { return { key: "cat:" + c.id, label: c.name }; }) : lines.length > 1 ? lines.map(function (l) { return { key: "line:" + l, label: l }; }) : [];
+    // No design-name or colour filters (Rafat 2026-12-21): only the product type, size and sort
+    var chips = subcats.length > 1 ? subcats.map(function (c) { return { key: "cat:" + c.id, label: c.name }; }) : [];
     var colors = [];
-    base.forEach(function (p) { var g = colorGroup(p); if (g && !colors.some(function (c) { return c.name === g.name; })) colors.push(g); });
-    colors.sort(function (a, b) { return COLOR_GROUPS.map(function (x) { return x[0]; }).indexOf(a.name) - COLOR_GROUPS.map(function (x) { return x[0]; }).indexOf(b.name); });
     var sizes = [];
     base.forEach(function (p) { p.variants.forEach(function (v) { var s = v.options.Size; if (s && sizes.indexOf(s) < 0) sizes.push(s); }); });
-    // Four dropdowns sit on the page header: design and colour on the left, size and sort on the right
+    // Dropdowns on the page header: product type on the left, size and sort on the right
     var tools = '<div class="pagehead__tools" id="shopTools">' +
       '<div class="tools__side">' +
-        (chips.length ? '<label class="sort"><span class="sr">Design</span><select id="chipFilter"><option value="">' + (subcats.length > 1 ? "All types" : "All designs") + "</option>" +
+        (chips.length ? '<label class="sort"><span class="sr">Type</span><select id="chipFilter"><option value="">' + "All types" + "</option>" +
           chips.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.label) + "</option>"; }).join("") + "</select></label>" : "") +
         (colors.length > 1 ? '<div class="cdrop" id="colorDrop"><button class="cdrop__btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Colour">' +
           '<span class="cdrop__txt">Colour</span>' + CHEVRON + "</button>" +
@@ -1026,8 +1026,12 @@
     track("view", p.id);
     miniHead();
     var cat = CAT_BY_ID[p.categoryIds[p.categoryIds.length - 1]] || CAT_BY_ID[p.categoryIds[0]];
-    var related = S.products.filter(function (x) { return x !== p && x.line === p.line; })
-      .concat(S.products.filter(function (x) { return x !== p && x.line !== p.line && (x.featured || x.isNew); })).slice(0, 4);
+    // "You may also like": the same category first (not grouped by design name or colour)
+    var leaf = function (x) { return (x.categoryIds || []).filter(function (id) { return !S.categories.some(function (c) { return c.parentId === id; }); }); };
+    var mine = leaf(p), sameCat = function (x) { return leaf(x).some(function (id) { return mine.indexOf(id) > -1; }); };
+    // other designs, so the list isn't the same design in other colours
+    var related = S.products.filter(function (x) { return x !== p && !soldOut(x) && sameCat(x) && (!p.line || x.line !== p.line); })
+      .concat(S.products.filter(function (x) { return x !== p && !soldOut(x) && !sameCat(x) && (x.featured || x.isNew); })).slice(0, 4);
     var isSaved = saved.indexOf(p.id) > -1, off = offOf(p);
     var attrDefs = {};
     S.attributes.forEach(function (a) { attrDefs[a.name] = a; });

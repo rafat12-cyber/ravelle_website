@@ -514,22 +514,24 @@ function looksLike(buf, type) {
   if (type === "application/pdf") return asc.slice(0, 5) === "%PDF-";
   return false;
 }
-function saveMedia(name, dataUrl, type) {
+function saveMedia(name, dataUrl, type, opts) {
   if (!EXT[type]) throw Object.assign(new Error("That file type isn't allowed."), { status: 400 });
   var buf = Buffer.from(String(dataUrl).split(",")[1] || "", "base64");
   if (!buf.length || !looksLike(buf, type)) throw Object.assign(new Error("That file doesn't look like a real " + EXT[type].toUpperCase() + "."), { status: 400 });
   var d = new Date(), dir = path.join(UPLOADS, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"));
   fs.mkdirSync(dir, { recursive: true });
   var base = Core.slugify(String(name).replace(/\.[a-z0-9]+$/i, "")) || "image";
-  var file = base + "-" + random(3) + "." + EXT[type];
+  // "-o" marks a JPG that has a small copy (<name>-o-s.jpg): uploads from iPhone Safari, which can't make WebP
+  var file = base + "-" + random(3) + (opts && opts.pair && type === "image/jpeg" ? "-o" : "") + "." + EXT[type];
   fs.writeFileSync(path.join(dir, file), buf);
   return { url: "/uploads/" + path.relative(UPLOADS, path.join(dir, file)).split(path.sep).join("/"), size: buf.length };
 }
-// The 600 px copy of an uploaded photo: <name>-s.webp next to it (phones and product cards load it)
+// The 600 px copy of an uploaded photo: <name>-s.webp next to it (phones and product cards load it),
+// or <name>-o-s.jpg next to an iPhone JPG upload <name>-o.jpg
 function saveSmall(url, dataUrl) {
-  var p = mediaPaths(url); if (!p || !/\.webp$/.test(p.live)) return;
+  var p = mediaPaths(url); if (!p || !hasSmall(p.live)) return;
   var buf = Buffer.from(String(dataUrl).split(",")[1] || "", "base64");
-  if (buf.length && looksLike(buf, "image/webp")) fs.writeFileSync(p.live.replace(/\.webp$/, "-s.webp"), buf);
+  if (buf.length && looksLike(buf, /\.webp$/.test(p.live) ? "image/webp" : "image/jpeg")) fs.writeFileSync(smallPath(p.live), buf);
 }
 var TRASH_DIR = path.join(DATA_DIR, "trash");
 function mediaPaths(url) {
@@ -539,22 +541,23 @@ function mediaPaths(url) {
 }
 // Deleting an image moves the file to data/trash for 30 days; restoring moves it back
 // the photo and its -s copy move together
-var smallPath = function (f) { return f.replace(/\.webp$/, "-s.webp"); };
+var hasSmall = function (f) { return /\.webp$|-o\.jpg$/.test(f); };
+var smallPath = function (f) { return f.replace(/\.(webp|jpg)$/, "-s.$1"); };
 function trashMedia(url) {
   var p = mediaPaths(url); if (!p || !fs.existsSync(p.live)) return;
   fs.mkdirSync(path.dirname(p.trash), { recursive: true }); fs.renameSync(p.live, p.trash);
-  if (/\.webp$/.test(p.live) && fs.existsSync(smallPath(p.live))) fs.renameSync(smallPath(p.live), smallPath(p.trash));
+  if (hasSmall(p.live) && fs.existsSync(smallPath(p.live))) fs.renameSync(smallPath(p.live), smallPath(p.trash));
 }
 function restoreMedia(url) {
   var p = mediaPaths(url); if (!p || !fs.existsSync(p.trash)) return;
   fs.mkdirSync(path.dirname(p.live), { recursive: true }); fs.renameSync(p.trash, p.live);
-  if (/\.webp$/.test(p.trash) && fs.existsSync(smallPath(p.trash))) fs.renameSync(smallPath(p.trash), smallPath(p.live));
+  if (hasSmall(p.trash) && fs.existsSync(smallPath(p.trash))) fs.renameSync(smallPath(p.trash), smallPath(p.live));
 }
 function deleteMedia(url, fromTrash) {
   var p = mediaPaths(url); if (!p) return;
   var file = fromTrash ? p.trash : p.live;
   if (fs.existsSync(file)) fs.unlinkSync(file);
-  if (/\.webp$/.test(file) && fs.existsSync(smallPath(file))) fs.unlinkSync(smallPath(file));
+  if (hasSmall(file) && fs.existsSync(smallPath(file))) fs.unlinkSync(smallPath(file));
 }
 
 // ---------------------------------------------------------------------------
