@@ -262,7 +262,7 @@
   var settings = {
     store: {
       name: "Ravelle", legalName: "Ravelle – A Life Style Brand", tagline: "Designed for presence, not attention.",
-      email: "hello@ravellebd.com", phone: "+880 1XXX-XXXXXX", whatsapp: "",
+      email: "ravelleclothingbd@gmail.com", phone: "+880 1XXX-XXXXXX", whatsapp: "",
       address: "Dhaka, Bangladesh", hours: "Saturday to Thursday, 10am to 8pm",
       tradeLicense: "TRAD/DNCC/XXXXXX/2026", tin: "XXXXXXXXXXXX", dbid: "XXXXXXXXXX", bin: "", website: "https://ravellebd.com"
     },
@@ -316,7 +316,7 @@
       },
       poster: {
         kicker: "Up to 31% off", title: "Winter deals\non every fit", cta: "Shop the sale", ctaLink: "#on-sale",
-        image: "assets/img/home/h-poster-duo.webp", imageAlt: "Two models in the Fearless oversized T-shirt, in black and in ocean blue",
+        image: "assets/img/home/h-poster-street.webp", imageAlt: "Two models in Fearless oversized T-shirts, black and ocean blue, with black star baggy trousers on a city street",
         marqueeTop: "WINTER DEALS ON EVERY FIT", marqueeBottom: "OWN THE STREET"
       },
       arrivals: {

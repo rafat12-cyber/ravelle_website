@@ -3067,7 +3067,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3368,6 +3368,24 @@
         if (wp.marqueeTop === "RAINING OFFERS FOR HOT SUMMER") wp.marqueeTop = "WINTER DEALS ON EVERY FIT";
       }
       done.push("winter-home");
+      changed = true;
+    }
+    // Home poster photo (Rafat 2026-12-21): his street photo of two models in Fearless tees. Only a poster still on
+    // one of the old default photos is changed; a photo he picked in Admin is kept.
+    if (done.indexOf("poster-street") < 0) {
+      var sp = ((db.pages || {}).home || {}).poster;
+      if (sp && /h-poster-(duo|fearless)\.webp$/.test(sp.image || "")) {
+        sp.image = "assets/img/home/h-poster-street.webp";
+        sp.imageAlt = "Two models in Fearless oversized T-shirts, black and ocean blue, with black star baggy trousers on a city street";
+      }
+      done.push("poster-street");
+      changed = true;
+    }
+    // Store email (Rafat 2026-12-21): ravelleclothingbd@gmail.com, only where the old placeholder is still set.
+    if (done.indexOf("store-email") < 0) {
+      var se = (db.settings || {}).store;
+      if (se && (!se.email || se.email === "hello@ravellebd.com")) se.email = "ravelleclothingbd@gmail.com";
+      done.push("store-email");
       changed = true;
     }
     return changed;
