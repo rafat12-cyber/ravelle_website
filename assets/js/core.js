@@ -918,6 +918,16 @@
       });
       money.codCharge = Math.round(money.cod * codPct / 100);
       money.net = money.revenue - money.codCharge;
+      // Courier balance, all time (not only this period): cash the courier collected on delivered COD orders,
+      // less its COD charge, less what it has already paid out to the shop (Admin records each withdrawal)
+      var cAll = 0;
+      (db.orders || []).forEach(function (o) {
+        if (o.paymentMethod !== "cod" || (o.status !== "delivered" && o.status !== "partial_return")) return;
+        cAll += o.collected != null ? o.collected : o.status === "partial_return" && o.returns ? Math.max(0, o.total - o.returns.reduce(function (s, r) { return s + (r.price || 0) * (r.qty || 0); }, 0)) : o.total;
+      });
+      var paid = (db.payouts || []).reduce(function (s, x) { return s + (x.amount || 0); }, 0), cCharge = Math.round(cAll * codPct / 100);
+      money.courier = { collected: cAll, charge: cCharge, paidOut: paid, due: Math.max(0, cAll - cCharge - paid),
+        payouts: (db.payouts || []).slice().sort(function (a, b) { return b.date - a.date; }) };
       return {
         money: money,
         range: base.range, totals: base.totals, previous: base.previous,
@@ -1656,6 +1666,22 @@
     // --- Dashboard ----------------------------------------------------------------------
     route("GET", "/api/dashboard", "dashboard", function (c) { return dashboard(c.db, c.query.days); }, { readonly: true });
     route("GET", "/api/analytics", "dashboard", function (c) { return analytics(c.db, c.query.days); }, { readonly: true });
+    // Courier payouts: money the courier has paid (withdrawn) to the shop from the cash it collected
+    route("POST", "/api/payouts", "dashboard", function (c) {
+      var amount = int(c.body.amount), date = c.body.date ? Date.parse(String(c.body.date)) : now();
+      if (!(amount > 0)) fail(400, "Enter the amount the courier paid you.");
+      if (!(date > 0)) fail(400, "Enter a valid date.");
+      var x = { id: newId("pay"), amount: amount, date: date, courier: str(c.body.courier, 40) || "Courier", note: str(c.body.note, 200), by: c.auth ? c.auth.name : "", createdAt: now() };
+      c.db.payouts = c.db.payouts || [];
+      c.db.payouts.push(x);
+      return { payout: x };
+    }, { status: 201 });
+    route("DELETE", "/api/payouts/:id", "dashboard", function (c) {
+      var before = (c.db.payouts || []).length;
+      c.db.payouts = (c.db.payouts || []).filter(function (x) { return x.id !== c.params.id; });
+      if (c.db.payouts.length === before) fail(404, "Payout not found.");
+      return { ok: true };
+    });
 
     // --- Products ------------------------------------------------------------------------
     // Manual order: the listed products swap into the places they already hold, so a filtered list can be reordered on its own
@@ -3065,7 +3091,7 @@
   // ---------------------------------------------------------------------------
   function freshDb(seed) {
     var db = clone(seed);
-    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
+    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked", "payouts"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
     db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email", "no-tee-looks", "popup-off"];
@@ -3079,6 +3105,7 @@
     if (!db.franchise) db.franchise = [];
     if (!db.carts) db.carts = [];
     if (!db.blocked) db.blocked = [];
+    if (!db.payouts) db.payouts = [];
     if (!db.emailLog) db.emailLog = [];
     if (!db.subscribers) db.subscribers = [];
     if (!db.trash) db.trash = [];
