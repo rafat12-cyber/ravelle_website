@@ -220,6 +220,7 @@
     return { id: o.id, number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
       customer: { name: o.customer.name, phone: o.customer.phone, address: o.customer.address, area: o.customer.area || "", city: o.customer.city }, place: o.place || null, itemCount: o.items.reduce(function (s, i) { return s + i.qty; }, 0), total: o.total,
       pathao: o.pathao && o.pathao.consignmentId ? { consignmentId: o.pathao.consignmentId, status: o.pathao.status || "", lastUpdate: o.pathao.lastUpdate || o.pathao.sentAt || 0 } : null,
+      steadfast: o.steadfast && o.steadfast.consignmentId ? { consignmentId: o.steadfast.consignmentId, trackingCode: o.steadfast.trackingCode || "", status: o.steadfast.status || "", lastUpdate: o.steadfast.lastUpdate || o.steadfast.sentAt || 0 } : null,
       trackingUrl: o.courier && o.courier.trackingUrl || "", fake: !!o.fake };
   }
   function chatSummary(c) {
@@ -920,14 +921,23 @@
       money.net = money.revenue - money.codCharge;
       // Courier balance, all time (not only this period): cash the courier collected on delivered COD orders,
       // less its COD charge, less what it has already paid out to the shop (Admin records each withdrawal)
-      var cAll = 0;
+      // Orders the courier API marked as paid out (Pathao's payment invoice) count by themselves: their cash less the
+      // COD charge and the delivery fee the courier keeps. Withdrawals entered by hand are added on top.
+      var cAll = 0, autoPaid = 0, autoFees = 0, autoOrders = 0;
       (db.orders || []).forEach(function (o) {
         if (o.paymentMethod !== "cod" || (o.status !== "delivered" && o.status !== "partial_return")) return;
-        cAll += o.collected != null ? o.collected : o.status === "partial_return" && o.returns ? Math.max(0, o.total - o.returns.reduce(function (s, r) { return s + (r.price || 0) * (r.qty || 0); }, 0)) : o.total;
+        var got = o.collected != null ? o.collected : o.status === "partial_return" && o.returns ? Math.max(0, o.total - o.returns.reduce(function (s, r) { return s + (r.price || 0) * (r.qty || 0); }, 0)) : o.total;
+        cAll += got;
+        if (o.courierPaid) {
+          var fee = (o.pathao && o.pathao.fee) || (o.steadfast && o.steadfast.fee) || 0;
+          autoOrders++; autoFees += fee; autoPaid += Math.max(0, got - Math.round(got * codPct / 100) - fee);
+        }
       });
-      var paid = (db.payouts || []).reduce(function (s, x) { return s + (x.amount || 0); }, 0), cCharge = Math.round(cAll * codPct / 100);
-      money.courier = { collected: cAll, charge: cCharge, paidOut: paid, due: Math.max(0, cAll - cCharge - paid),
-        payouts: (db.payouts || []).slice().sort(function (a, b) { return b.date - a.date; }) };
+      var manual = (db.payouts || []).reduce(function (s, x) { return s + (x.amount || 0); }, 0), paid = manual + autoPaid, cCharge = Math.round(cAll * codPct / 100);
+      money.courier = { collected: cAll, charge: cCharge, paidOut: paid, manualPaid: manual, autoPaid: autoPaid, autoOrders: autoOrders, autoFees: autoFees,
+        due: Math.max(0, cAll - cCharge - autoFees - paid), payouts: (db.payouts || []).slice().sort(function (a, b) { return b.date - a.date; }) };
+      var sfs = (db.settings || {}).steadfast || {};
+      money.courier.steadfast = !!(host.steadfast && sfs.enabled && sfs.apiKey && sfs.secretKey);
       return {
         money: money,
         range: base.range, totals: base.totals, previous: base.previous,
@@ -2130,7 +2140,7 @@
       return { order: o, changed: true };
     });
     function onCourier(o) {
-      return !!((o.pathao && o.pathao.consignmentId) || (o.courier && o.courier.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].indexOf(o.status) > -1);
+      return !!((o.pathao && o.pathao.consignmentId) || (o.steadfast && o.steadfast.consignmentId) || (o.courier && o.courier.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].indexOf(o.status) > -1);
     }
     // Partial return: the customer kept some items and sent the rest back. Staff pick which items and how many;
     // those go back into stock. Sending it again replaces the earlier pick.
@@ -2403,9 +2413,112 @@
       if ((mapped === "delivered" || (mapped === "partial_return" && num(b.collected_amount, 0) > 0)) && o.paymentMethod === "cod" && o.paymentStatus !== "paid") {
         o.paymentStatus = "paid"; parts.push("Payment: paid (cash collected" + (num(b.collected_amount, 0) ? " ৳" + num(b.collected_amount, 0) : "") + ")");
       }
+      // Pathao paid this order's cash out to the shop (its "Payment Invoice" event): Analytics › Courier payments
+      // counts it as withdrawn by itself, so it needn't be entered by hand
+      if (/^(paid|payment_invoice|invoice|payment_invoiced|order_paid)$/.test(ev) && !o.courierPaid) {
+        o.courierPaid = { at: now(), invoice: str(b.invoice_id || b.invoice || "", 60), courier: "Pathao" };
+        parts.push("Payment from Pathao: paid out to you" + (o.courierPaid.invoice ? " (invoice " + o.courierPaid.invoice + ")" : ""));
+      }
       if (b.reason) parts.push(str(b.reason, 200));
       o.updatedAt = now();
       o.history.push({ at: now(), status: o.status, note: parts.join(" · "), public: PATHAO_PUBLIC[ev] || "", by: "Pathao" });
+      emit(db, "order.updated", o);
+      return { ok: true, status: o.status, order_number: o.number };
+    });
+    // ---- Steadfast courier (Packzy merchant API) ------------------------------------------------------------
+    // Admin sends an order as a parcel; Steadfast's webhook moves the order along (delivered, partly delivered,
+    // cancelled = coming back) and its tracking steps show on the order and on Track order. Its balance and
+    // payouts feed Analytics › Courier payments.
+    function steadfastSettings(db) {
+      var p = db.settings.steadfast || {};
+      return { enabled: !!p.enabled, apiKey: p.apiKey || "", secretKey: p.secretKey || "", webhookToken: p.webhookToken || "" };
+    }
+    function steadfastReady(db) {
+      var p = steadfastSettings(db);
+      if (!host.steadfast) fail(400, "Steadfast is reached from the live store. The demo has no server.");
+      if (!p.apiKey || !p.secretKey) fail(400, "Add the Steadfast API key and secret key in Admin › Steadfast first.");
+      return p;
+    }
+    route("POST", "/api/steadfast/test", "settings", function (c) { steadfastReady(c.db); return { steadfast: { op: "balance" } }; });
+    route("GET", "/api/steadfast/money", "dashboard", function (c) { steadfastReady(c.db); return { steadfast: { op: "money" } }; }, { readonly: true });
+    route("POST", "/api/orders/:id/steadfast", "orders", function (c) {
+      steadfastReady(c.db); var o = pathaoOrder(c), b = c.body || {};
+      if (o.status === "cancelled" || o.status === "returned") fail(400, "This order is " + o.status + ". Reopen it before sending it to Steadfast.");
+      if (o.steadfast && o.steadfast.consignmentId && !b.again) fail(409, "This order is already with Steadfast (" + o.steadfast.consignmentId + ").");
+      var phone = normPhone(o.customer.phone);
+      if (!/^01\d{9}$/.test(phone)) fail(400, "Steadfast needs an 11-digit mobile number (01XXXXXXXXX). Fix the customer's phone first.");
+      var due = o.paymentStatus === "paid" ? 0 : Math.max(0, Math.round(num(o.total, 0)));
+      var collect = b.amount !== undefined && b.amount !== "" ? Math.max(0, Math.round(num(b.amount, due))) : due;
+      var addr = [o.customer.address, o.customer.area, o.customer.city].filter(Boolean).join(", ").replace(/[{};<>$]/g, " ");
+      if (String(addr).trim().length < 10) fail(400, "Steadfast needs a full address. Fix the customer's address first.");
+      var clean = function (v, n) { return str(String(v || "").replace(/[{};<>$]/g, " "), n); };
+      var payload = {
+        invoice: o.number + (b.again ? "-" + (int((o.steadfast || {}).tries, 1) + 1) : ""), recipient_name: clean(o.customer.name, 100) || "Customer", recipient_phone: phone,
+        recipient_address: clean(addr, 250), cod_amount: collect, note: clean(b.note !== undefined ? b.note : o.note, 200),
+        item_description: clean(o.items.map(function (it) { return it.qty + " x " + it.name + (it.options && it.options.Size ? " (" + it.options.Size + ")" : ""); }).join(", "), 250)
+      };
+      if (o.customer.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.customer.email)) payload.recipient_email = str(o.customer.email, 100);
+      return { steadfast: { op: "create", orderId: o.id, payload: payload } };
+    });
+    route("POST", "/api/orders/:id/steadfast-status", "orders", function (c) {
+      steadfastReady(c.db); var o = pathaoOrder(c);
+      if (!o.steadfast || !o.steadfast.consignmentId) fail(400, "This order hasn't been sent to Steadfast yet.");
+      return { steadfast: { op: "status", orderId: o.id, consignmentId: o.steadfast.consignmentId } };
+    });
+    route("POST", "/api/internal/steadfast-sent", "internal", function (c) {
+      var o = c.db.orders.filter(function (x) { return x.id === c.body.orderId; })[0], d = c.body.data || {};
+      if (!o) fail(404, "Order not found.");
+      var cid = str(d.consignment_id, 40), code = str(d.tracking_code, 40), tries = int((o.steadfast || {}).tries, 0) + 1;
+      o.steadfast = { consignmentId: cid, trackingCode: code, invoice: str(d.invoice, 100), status: str(d.status, 40) || "in_review", sentAt: now(), amount: num(c.body.amount, 0), tries: tries, seen: [] };
+      o.courier = o.courier || {};
+      o.courier.name = "Steadfast"; o.courier.consignmentId = cid;
+      o.courier.trackingUrl = code ? "https://steadfast.com.bd/t/" + encodeURIComponent(code) : "";
+      o.tracking = "Steadfast " + (code || cid);
+      if (o.status === "pending" || o.status === "confirmed" || o.status === "hold") setStatus(c, o, "processing");
+      o.updatedAt = now();
+      o.history.push({ at: now(), status: o.status, note: "Sent to Steadfast · consignment " + cid + (code ? " · tracking " + code : "") + " · collect ৳" + o.steadfast.amount, public: "Handed to the courier", by: c.body.by || "Admin" });
+      emit(c.db, "order.updated", o);
+      return { order: o };
+    });
+    // Steadfast's delivery statuses → the order's status here
+    var SF_STATUS = { delivered: "delivered", partial_delivered: "partial_return", cancelled: "returned" };
+    var SF_PUBLIC = { in_review: "Handed to the courier", pending: "With the courier", hold: "On hold at the courier", delivered: "Delivered", partial_delivered: "Partly delivered",
+      cancelled: "Delivery cancelled. The parcel is coming back to us.", delivered_approval_pending: "Delivered", partial_delivered_approval_pending: "Partly delivered" };
+    route("POST", "/api/internal/steadfast", "internal", function (c) {
+      var b = c.body || {}, db = c.db;
+      var type = str(b.notification_type, 40) || "delivery_status";
+      var cid = str(b.consignment_id, 40), inv = str(b.invoice, 100).toUpperCase();
+      var o = db.orders.filter(function (x) { return x.steadfast && ((cid && String(x.steadfast.consignmentId) === cid) || (inv && String(x.steadfast.invoice || "").toUpperCase() === inv)); })[0] ||
+        db.orders.filter(function (x) { return inv && x.number === inv.replace(/-\d+$/, ""); })[0];
+      if (!o) return { ok: true, ignored: "No order " + (inv || cid) + " on this website." };
+      o.steadfast = o.steadfast || { consignmentId: cid, invoice: inv, seen: [] };
+      var key = type + "|" + str(b.status, 40) + "|" + str(b.tracking_message, 80) + "|" + str(b.updated_at, 40);
+      o.steadfast.seen = o.steadfast.seen || [];
+      if (o.steadfast.seen.indexOf(key) > -1) return { ok: true, duplicate: true };
+      o.steadfast.seen.push(key); if (o.steadfast.seen.length > 40) o.steadfast.seen.splice(0, o.steadfast.seen.length - 40);
+      o.steadfast.lastUpdate = now();
+      var parts = [], pub = "";
+      if (type === "tracking_update") {
+        parts.push("Steadfast: " + (str(b.tracking_message, 200) || "tracking update"));
+        pub = str(b.tracking_message, 200);
+      } else if (type === "delivery_status") {
+        var st = str(b.status, 60).toLowerCase().replace(/[\s-]+/g, "_"), mapped = SF_STATUS[st];
+        o.steadfast.status = st;
+        if (b.delivery_charge !== undefined) o.steadfast.fee = num(b.delivery_charge, o.steadfast.fee || 0);
+        parts.push("Steadfast: " + st.replace(/_/g, " "));
+        if (b.tracking_message) parts.push(str(b.tracking_message, 200));
+        if (mapped && setStatus(c, o, mapped)) { parts.push("Status: " + mapped.replace(/_/g, " ")); statusEmail(db, o); }
+        if (b.cod_amount !== undefined && (mapped === "delivered" || mapped === "partial_return")) o.collected = Math.round(num(b.cod_amount, 0));
+        if (mapped === "partial_return") parts.push("Open the order and pick which items came back, so they go back into stock");
+        if ((mapped === "delivered" || (mapped === "partial_return" && num(b.cod_amount, 0) > 0)) && o.paymentMethod === "cod" && o.paymentStatus !== "paid") {
+          o.paymentStatus = "paid"; parts.push("Payment: paid (cash collected ৳" + Math.round(num(b.cod_amount, o.total)) + ")");
+        }
+        pub = SF_PUBLIC[st] || "";
+      } else {
+        parts.push("Steadfast: " + type.replace(/_/g, " "));
+      }
+      o.updatedAt = now();
+      o.history.push({ at: now(), status: o.status, note: parts.join(" · "), public: pub, by: "Steadfast" });
       emit(db, "order.updated", o);
       return { ok: true, status: o.status, order_number: o.number };
     });
@@ -2708,6 +2821,9 @@
       s.pathao = { enabled: pa.enabled, sandbox: pa.sandbox, clientId: pa.clientId, username: pa.username, storeId: pa.storeId, storeName: pa.storeName, weight: pa.weight,
         itemType: pa.itemType, deliveryType: pa.deliveryType, clientSecretSet: !!pa.clientSecret, passwordSet: !!pa.password,
         webhookSecret: isOwner(c.auth) ? pa.webhookSecret : (pa.webhookSecret ? "Only the owner can see this" : "") };
+      var sf = steadfastSettings(c.db);
+      s.steadfast = { enabled: sf.enabled, apiKeySet: !!sf.apiKey, secretKeySet: !!sf.secretKey,
+        webhookToken: isOwner(c.auth) ? sf.webhookToken : (sf.webhookToken ? "Only the owner can see this" : "") };
       if (host.describeSettings) host.describeSettings(s);
       return { settings: s };
     }, { readonly: true });
@@ -2787,6 +2903,15 @@
           });
         });
         s.layout = cur;
+      }
+      if (b.steadfast && typeof b.steadfast === "object") {
+        var sft = s.steadfast = s.steadfast || {}, bs = b.steadfast;
+        if (bs.apiKey || bs.secretKey || bs.newToken || bs.webhookToken) needOwner(c, "change the Steadfast keys");
+        if (bs.enabled !== undefined) sft.enabled = bool(bs.enabled);
+        if (bs.apiKey) sft.apiKey = String(bs.apiKey).trim().slice(0, 200);
+        if (bs.secretKey) sft.secretKey = String(bs.secretKey).trim().slice(0, 200);
+        if (bs.webhookToken) sft.webhookToken = String(bs.webhookToken).trim().replace(/[^\w.=-]/g, "").slice(0, 120);
+        else if (bs.newToken || !sft.webhookToken) sft.webhookToken = "sf_" + host.random(16);
       }
       if (b.pathao && typeof b.pathao === "object") {
         var pt = s.pathao = s.pathao || {}, bp = b.pathao;

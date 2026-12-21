@@ -398,6 +398,83 @@ function pathaoWebhook(req, raw, body, res) {
   sendJson(res, 202, out.body);
 }
 
+// Steadfast courier (Packzy merchant API): Api-Key + Secret-Key headers on every call; status webhooks carry the
+// merchant's Bearer token. Steadfast has no sandbox: every parcel made with live keys is a real parcel.
+var steadfastLast = { send: null, webhook: null };
+function steadfastConf() { var x = db.settings.steadfast || {}; return { apiKey: x.apiKey || "", secretKey: x.secretKey || "", webhookToken: x.webhookToken || "" }; }
+function steadfastHttp(method, pth, body, cb) {
+  var conf = steadfastConf(), url;
+  try { url = new URL((process.env.STEADFAST_URL || "https://portal.packzy.com/api/v1") + pth); } catch (e) { return cb(e); }
+  var data = body ? JSON.stringify(body) : "";
+  var headers = { "Api-Key": conf.apiKey, "Secret-Key": conf.secretKey, "Accept": "application/json", "User-Agent": "Ravelle-Website/1.0" };
+  if (data) { headers["Content-Type"] = "application/json"; headers["Content-Length"] = Buffer.byteLength(data); }
+  var req = (url.protocol === "https:" ? https : http).request(url, { method: method, timeout: 15000, headers: headers }, function (res) {
+    readAll(res, function (txt) {
+      var j = {};
+      try { j = JSON.parse(txt || "{}"); } catch (e) {}
+      var st = +j.status || res.statusCode;
+      if (res.statusCode >= 400 || st >= 400) {
+        var errs = j.errors && typeof j.errors === "object" ? Object.keys(j.errors).map(function (k) { return [].concat(j.errors[k]).join(" "); }).join("; ") : "";
+        var e = new Error(String((j.message || "Steadfast answered " + res.statusCode) + (errs ? ": " + errs : "")).slice(0, 300)); e.status = res.statusCode; return cb(e, j);
+      }
+      cb(null, j);
+    });
+  });
+  req.on("timeout", function () { req.destroy(new Error("Steadfast didn't answer in time.")); });
+  req.on("error", function (e) { cb(e); });
+  req.end(data || undefined);
+}
+function steadfastJob(job, req, res) {
+  var done = function (status, body) { sendJson(res, status, body); };
+  if (job.op === "balance") return steadfastHttp("GET", "/get_balance", null, function (e, j) {
+    if (e) return done(502, { error: "Steadfast: " + e.message });
+    done(200, { ok: true, message: "Connected to Steadfast. Current balance ৳" + Math.round(+j.current_balance || 0).toLocaleString("en-IN"), balance: +j.current_balance || 0 });
+  });
+  if (job.op === "money") return steadfastHttp("GET", "/get_balance", null, function (e, j) {
+    if (e) return done(502, { error: "Steadfast: " + e.message });
+    var balance = +j.current_balance || 0, payouts = [], page = 1;
+    (function more() {
+      steadfastHttp("GET", "/payments?sort=desc&page=" + page, null, function (e2, p) {
+        var list = !e2 && p ? (Array.isArray(p.data) ? p.data : p.data && Array.isArray(p.data.data) ? p.data.data : Array.isArray(p.payments) ? p.payments : []) : [];
+        list.forEach(function (x) {
+          payouts.push({ id: String(x.payment_id || x.id || ""), amount: +x.amount || +x.total || 0, method: x.method || "", status: String(x.status_label || x.status || ""),
+            date: Date.parse(x.paid_at || x.ready_at || x.created_at || "") || 0 });
+        });
+        if (!e2 && list.length >= 10 && page < 20) { page++; return more(); }
+        var paid = payouts.filter(function (x) { return /paid/i.test(x.status); });
+        done(200, { balance: balance, payouts: payouts, paidOut: paid.reduce(function (s, x) { return s + x.amount; }, 0), error: e2 ? "Couldn't read the payout list: " + e2.message : "" });
+      });
+    })();
+  });
+  if (job.op === "create") return steadfastHttp("POST", "/create_order", job.payload, function (e, j) {
+    var cons = (j && j.consignment) || {};
+    steadfastLast.send = { at: Date.now(), ok: !e, message: job.payload.invoice + (e ? " · " + e.message : " · consignment " + (cons.consignment_id || "?")) };
+    if (e) return done(502, { error: "Steadfast: " + e.message });
+    if (!cons.consignment_id) return done(502, { error: "Steadfast didn't send a consignment ID. Check the order on the Steadfast panel before sending it again." });
+    var out = run({ method: "POST", path: "/api/internal/steadfast-sent", internal: true, body: { orderId: job.orderId, data: cons, amount: job.payload.cod_amount } });
+    done(out.status, out.body);
+  });
+  if (job.op === "status") return steadfastHttp("GET", "/status_by_cid/" + encodeURIComponent(job.consignmentId), null, function (e, j) {
+    if (e) return done(502, { error: "Steadfast: " + e.message });
+    var out = run({ method: "POST", path: "/api/internal/steadfast", internal: true, body: { notification_type: "delivery_status", consignment_id: job.consignmentId, status: j.delivery_status || "", updated_at: "check-" + Date.now() } });
+    done(out.status, Object.assign({ status: j.delivery_status || "" }, out.body));
+  });
+  done(400, { error: "Unknown Steadfast request." });
+}
+function steadfastWebhook(req, raw, body, res) {
+  var token = steadfastConf().webhookToken;
+  var sent = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  var x = Buffer.from(sent), y = Buffer.from(token);
+  if (!token || x.length !== y.length || !crypto.timingSafeEqual(x, y)) {
+    steadfastLast.webhook = { at: Date.now(), ok: false, message: "Rejected: the Bearer token didn't match." };
+    return sendJson(res, 401, { status: "error", message: "Unauthorized." });
+  }
+  var out;
+  try { out = run({ method: "POST", path: "/api/internal/steadfast", internal: true, body: body }); } catch (e) { console.error(e); return sendJson(res, 500, { status: "error", message: "Server error." }); }
+  steadfastLast.webhook = { at: Date.now(), ok: out.status < 400, message: (body.invoice || body.consignment_id || "?") + " · " + (body.notification_type || "delivery_status") + (body.status ? " · " + body.status : "") };
+  sendJson(res, 200, { status: "success", message: "Webhook received successfully." });
+}
+
 // Acore: send orders to Acore, retry the ones that failed, and take signed status updates back
 var acoreLast = { send: null, webhook: null };
 function acoreSend(job) {
@@ -668,8 +745,8 @@ setInterval(function () { run({ method: "POST", path: "/api/internal/cart-remind
 
 var core = Core.create({
   now: Date.now, random: random, hashPassword: hashPassword, emit: emit, saveMedia: saveMedia, saveSmall: saveSmall, deleteMedia: deleteMedia, trashMedia: trashMedia, restoreMedia: restoreMedia,
-  describeSettings: function (s) { s.payments.sslcommerz.serverReady = !!((SSLC_PASS || s.payments.sslcommerz.storePasswordSet) && (SSLC_ID || s.payments.sslcommerz.storeId)); s.payments.sslcommerz.envPassword = !!SSLC_PASS; s.payments.bkash.callbackUrl = PUBLIC_URL + "/api/payments/bkash/callback"; if (s.code) { s.code.capiStatus = capiStatus; s.code.gaStatus = gaStatus; s.code.catalogStatus = catalogStatus; } if (s.pathao) { s.pathao.lastSend = pathaoLast.send; s.pathao.lastWebhook = pathaoLast.webhook; s.pathao.webhookUrl = PUBLIC_URL + "/api/pathao/webhook"; } if (s.acore) { s.acore.lastSend = acoreLast.send; s.acore.lastWebhook = acoreLast.webhook; s.acore.webhookUrl = PUBLIC_URL + "/api/acore/webhook"; } },
-  orderSources: orderSources, metaEvent: metaEvent, gaEvent: gaEvent, catalogSync: catalogSyncAll, acoreSend: acoreSend, pathao: true, sendEmail: sendEmail, publicUrl: PUBLIC_URL
+  describeSettings: function (s) { s.payments.sslcommerz.serverReady = !!((SSLC_PASS || s.payments.sslcommerz.storePasswordSet) && (SSLC_ID || s.payments.sslcommerz.storeId)); s.payments.sslcommerz.envPassword = !!SSLC_PASS; s.payments.bkash.callbackUrl = PUBLIC_URL + "/api/payments/bkash/callback"; if (s.code) { s.code.capiStatus = capiStatus; s.code.gaStatus = gaStatus; s.code.catalogStatus = catalogStatus; } if (s.pathao) { s.pathao.lastSend = pathaoLast.send; s.pathao.lastWebhook = pathaoLast.webhook; s.pathao.webhookUrl = PUBLIC_URL + "/api/pathao/webhook"; } if (s.steadfast) { s.steadfast.lastSend = steadfastLast.send; s.steadfast.lastWebhook = steadfastLast.webhook; s.steadfast.webhookUrl = PUBLIC_URL + "/api/steadfast/webhook"; } if (s.acore) { s.acore.lastSend = acoreLast.send; s.acore.lastWebhook = acoreLast.webhook; s.acore.webhookUrl = PUBLIC_URL + "/api/acore/webhook"; } },
+  orderSources: orderSources, metaEvent: metaEvent, gaEvent: gaEvent, catalogSync: catalogSyncAll, acoreSend: acoreSend, pathao: true, steadfast: true, sendEmail: sendEmail, publicUrl: PUBLIC_URL
 });
 
 // ---------------------------------------------------------------------------
@@ -800,7 +877,7 @@ function bkashCallback(orderId, q, res) {
 // ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
-var LIMITS = { "/api/acore/webhook": [600, 60e3], "/api/pathao/webhook": [600, 60e3], "/api/auth/login": [10, 60e3], "/api/auth/forgot": [5, 60e3], "/api/auth/reset": [10, 60e3], "/api/orders": [10, 60e3], "/api/contact": [5, 60e3], "/api/franchise": [5, 60e3], "/api/carts/capture": [30, 60e3], "/api/chat": [40, 60e3], "/api/track": [240, 60e3], "/api/coupons/validate": [30, 60e3], "/api/subscribe": [10, 60e3],
+var LIMITS = { "/api/acore/webhook": [600, 60e3], "/api/pathao/webhook": [600, 60e3], "/api/steadfast/webhook": [600, 60e3], "/api/auth/login": [10, 60e3], "/api/auth/forgot": [5, 60e3], "/api/auth/reset": [10, 60e3], "/api/orders": [10, 60e3], "/api/contact": [5, 60e3], "/api/franchise": [5, 60e3], "/api/carts/capture": [30, 60e3], "/api/chat": [40, 60e3], "/api/track": [240, 60e3], "/api/coupons/validate": [30, 60e3], "/api/subscribe": [10, 60e3],
   "/api/orders/track": [15, 60e3], "/api/chat/start": [10, 60e3], "/api/payments": [60, 60e3], "/api/auth/reset/": [20, 60e3] };
 var hits = {};
 function limited(ip, p, method) {
@@ -931,6 +1008,7 @@ function api(req, res, u, p) {
 
     if (p === "/api/acore/webhook" && req.method === "POST") return acoreWebhook(req, raw, body, res);
     if (p === "/api/pathao/webhook" && req.method === "POST") return pathaoWebhook(req, raw, body, res);
+    if (p === "/api/steadfast/webhook" && req.method === "POST") return steadfastWebhook(req, raw, body, res);
     var ssl = /^\/api\/payments\/sslcommerz\/(success|fail|cancel|ipn)$/.exec(p);
     if (ssl) return paymentCallback(ssl[1], Object.assign({}, Object.fromEntries(u.searchParams), body), res);
     var bk = /^\/api\/payments\/bkash\/callback\/([\w-]+)$/.exec(p);
@@ -946,6 +1024,7 @@ function api(req, res, u, p) {
     }
     // Pathao: the core checked the request; the server now talks to Pathao and answers when it hears back
     if (out.status < 400 && out.body && out.body.pathao && out.body.pathao.op) return pathaoJob(out.body.pathao, req, res);
+    if (out.status < 400 && out.body && out.body.steadfast && out.body.steadfast.op) return steadfastJob(out.body.steadfast, req, res);
     var hold = req.method === "GET" && waitKey(p, query, out);
     if (hold) return park(hold, res, function () { try { return call(); } catch (e) { console.error(e); return { status: 500, body: { error: "Something went wrong on the server." } }; } }, out);
     // Online payment: hand the customer to SSLCOMMERZ, or to bKash when its API is set up
