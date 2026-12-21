@@ -3012,6 +3012,13 @@
               `After a few days, check <b>Overview › Event match quality</b>. Purchase usually reaches "Good" or "Great" because the server sends hashed phone numbers.`])}
             <p class="muted small">Events the store sends: PageView, ViewCategory, ViewContent, Search, AddToWishlist, AddToCart, InitiateCheckout, AddPaymentInfo, Purchase, Lead, Contact.</p>
           </details></div>
+        <div class="card"><div class="card__head"><h2 class="h2">Google Tag Manager (optional)</h2>
+            <div class="flex">${dot(true, "Data layer on")}${dot(!!c.gtmId, "Container")}${dot(!!(c.gtmId && c.gtmUrl), "Server-side")}</div></div>
+          <p class="muted small">The store always fills the data layer with shop events (view_item, add_to_cart, begin_checkout, purchase…), each with an event_id that matches the Pixel and Conversions API. You don't need Tag Manager: the Pixel, Conversions API and GA4 boxes on this page already track everything, in the browser and from the server. Use it only if you run your own tags.</p>
+          <div class="row row--2">
+            <label class="field"><span>Container ID</span><input class="input" name="gtmId" value="${esc(c.gtmId || "")}" placeholder="GTM-XXXXXXX"><small>tagmanager.google.com › your web container. Leave empty to skip.</small></label>
+            <label class="field"><span>Server container address</span><input class="input" name="gtmUrl" value="${esc(c.gtmUrl || "")}" placeholder="https://sst.ravellebd.com"><small>Only for server-side Tag Manager (e.g. Stape). gtm.js then loads from your own domain.</small></label></div>
+        </div>
         <div class="card"><div class="card__head"><h2 class="h2">Google Analytics 4</h2>
             <div class="flex">${dot(!!c.gaId, "Tag (browser)")}${dot(!!(c.gaId && c.gaSecretSet), "Purchases from server")}</div></div>
           <div class="row row--2">
@@ -3106,7 +3113,7 @@
     });
     form.onsubmit = async (e) => {
       e.preventDefault();
-      const f = e.target, code = { pixelId: f.pixelId.value.trim(), capiTest: f.capiTest.value.trim(), purchaseWhen: f.purchaseWhen.value, gaId: f.gaId.value.trim(), head: f.head.value, bodyEnd: f.bodyEnd.value };
+      const f = e.target, code = { pixelId: f.pixelId.value.trim(), capiTest: f.capiTest.value.trim(), purchaseWhen: f.purchaseWhen.value, gaId: f.gaId.value.trim(), gtmId: f.gtmId.value.trim(), gtmUrl: f.gtmUrl.value.trim(), head: f.head.value, bodyEnd: f.bodyEnd.value };
       if (f.capiToken.value.trim()) code.capiToken = f.capiToken.value.trim();
       if (f.gaSecret.value.trim()) code.gaSecret = f.gaSecret.value.trim();
       if (form.dataset.capiClear) code.capiTokenClear = true;

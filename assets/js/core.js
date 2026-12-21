@@ -245,13 +245,18 @@
   function siteCode(s) {
     var c = (s && s.code) || {};
     return { head: c.head || "", bodyEnd: c.bodyEnd || "", gaId: c.gaId || "", pixelId: c.pixelId || "", capiToken: c.capiToken || "", capiTest: c.capiTest || "", gaSecret: c.gaSecret || "",
+      gtmId: c.gtmId || "", gtmUrl: c.gtmUrl || "",
       catalogId: c.catalogId || "", catalogToken: c.catalogToken || "",
       // When Meta hears "Purchase": "confirmed" waits until the order is confirmed (or paid online), so fake cash-on-delivery orders never count as sales
       purchaseWhen: c.purchaseWhen === "placed" ? "placed" : "confirmed" };
   }
   // The tracking snippets that go in <head>: Google Analytics 4, Meta Pixel, then any custom code
   function headCode(s) {
-    var c = siteCode(s), out = "";
+    // The data layer is always on: the store pushes GA4-style shop events into it (view_item, add_to_cart, purchase...)
+    // for Google Tag Manager, a server-side GTM container or any other tag to read
+    var c = siteCode(s), out = "<script>window.dataLayer=window.dataLayer||[];</script>\n";
+    if (c.gtmId) out += "<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s);j.async=true;j.src='" +
+      (c.gtmUrl || "https://www.googletagmanager.com") + "/gtm.js?id='+i;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','" + c.gtmId + "');</script>\n";
     if (c.gaId) out += '<script async src="https://www.googletagmanager.com/gtag/js?id=' + c.gaId + '"></script>\n' +
       "<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','" + c.gaId + "');</script>\n";
     if (c.pixelId) out += "<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};" +
@@ -265,7 +270,7 @@
       payments: publicPayments(s),
       chat: { enabled: !!(s.chat && s.chat.enabled), greeting: s.chat && s.chat.greeting, title: s.chat && s.chat.title },
       seo: s.seo, announcement: s.announcement || "", lowStock: s.lowStock,
-      layout: siteLayout(s), code: { head: headCode(s), bodyEnd: siteCode(s).bodyEnd, pixelId: siteCode(s).pixelId, gaId: siteCode(s).gaId, purchaseWhen: siteCode(s).purchaseWhen }
+      layout: siteLayout(s), code: { head: headCode(s), bodyEnd: siteCode(s).bodyEnd, pixelId: siteCode(s).pixelId, gaId: siteCode(s).gaId, gtmId: siteCode(s).gtmId, purchaseWhen: siteCode(s).purchaseWhen }
     };
   }
 
@@ -2955,10 +2960,15 @@
         // Custom code runs on every page for every visitor (and in the admin's page editor), so only the owner may change it
         if ((bc.head !== undefined && String(bc.head || "").slice(0, 20000) !== code.head) || (bc.bodyEnd !== undefined && String(bc.bodyEnd || "").slice(0, 20000) !== code.bodyEnd) ||
           bc.capiToken || bc.capiTokenClear || bc.gaSecret || bc.gaSecretClear || bc.catalogToken || bc.catalogTokenClear ||
-          (bc.catalogId !== undefined && String(bc.catalogId || "").trim() !== code.catalogId)) needOwner(c, "change custom code or tracking secrets");
+          (bc.catalogId !== undefined && String(bc.catalogId || "").trim() !== code.catalogId) ||
+          (bc.gtmId !== undefined && String(bc.gtmId || "").trim().toUpperCase() !== code.gtmId) ||
+          (bc.gtmUrl !== undefined && String(bc.gtmUrl || "").trim().replace(/\/+$/, "") !== code.gtmUrl)) needOwner(c, "change custom code or tracking secrets");
         if (bc.head !== undefined) code.head = String(bc.head || "").slice(0, 20000);
         if (bc.bodyEnd !== undefined) code.bodyEnd = String(bc.bodyEnd || "").slice(0, 20000);
         if (bc.gaId !== undefined) { code.gaId = String(bc.gaId || "").trim().toUpperCase(); if (code.gaId && !/^G-[A-Z0-9]{4,20}$/.test(code.gaId)) fail(400, "The Google Analytics ID looks like G-XXXXXXXXXX."); }
+        // Google Tag Manager: a container ID, and optionally the address of a server-side container (Stape or your own) that serves gtm.js
+        if (bc.gtmId !== undefined) { code.gtmId = String(bc.gtmId || "").trim().toUpperCase(); if (code.gtmId && !/^GTM-[A-Z0-9]{4,12}$/.test(code.gtmId)) fail(400, "The Tag Manager ID looks like GTM-XXXXXXX."); }
+        if (bc.gtmUrl !== undefined) { code.gtmUrl = String(bc.gtmUrl || "").trim().replace(/\/+$/, ""); if (code.gtmUrl && !/^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(code.gtmUrl)) fail(400, "The server container address looks like https://sst.ravellebd.com (no path)."); }
         if (bc.capiToken) code.capiToken = String(bc.capiToken).trim().slice(0, 600);
         if (bc.capiTokenClear) code.capiToken = "";
         if (bc.gaSecret) code.gaSecret = String(bc.gaSecret).trim().slice(0, 200);

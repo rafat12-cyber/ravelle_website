@@ -2447,8 +2447,12 @@
   function adEvent(type, productId, info, eid) {
     if (EDIT) return;
     var fb = typeof window.fbq === "function" ? window.fbq : null, ga = typeof window.gtag === "function" ? window.gtag : null;
-    if (!fb && !ga) return;
     info = info || {};
+    // Data layer: always on, GA4 ecommerce shape, with the same event_id the Pixel and the Conversions API use
+    var dlq = window.dataLayer = window.dataLayer || [];
+    var dl = function (name, ecom, extra) {
+      try { if (ecom) dlq.push({ ecommerce: null }); dlq.push(Object.assign({ event: name, event_id: eid || undefined }, ecom ? { ecommerce: ecom } : {}, extra || {})); } catch (e) {}
+    };
     var opt = eid ? { eventID: eid } : undefined;
     var p = productId ? BY_ID[productId] : null, qty = info.qty || 1;
     var catOf = function (x) { var c = CAT_BY_ID[x.categoryIds[x.categoryIds.length - 1]] || CAT_BY_ID[x.categoryIds[0]]; return c ? c.name : ""; };
@@ -2471,35 +2475,45 @@
       if (type === "page") {
         // The Pixel sends its own PageView when the address changes inside the site, so only the first one is sent from here (with an event ID the server copy matches)
         if (!adPages) send("PageView");
-        if (adPages++ && ga) ga("event", "page_view", { page_location: location.href, page_title: document.title });
+        if (adPages && ga) ga("event", "page_view", { page_location: location.href, page_title: document.title });
+        if (adPages++) dl("virtual_page_view", null, { page_location: location.href, page_title: document.title });
       } else if (type === "view" && p) {
         send("ViewContent", one(p, 1));
         if (ga) ga("event", "view_item", { currency: "BDT", value: p.price, items: [gaItem(p)] });
+        dl("view_item", { currency: "BDT", value: p.price, items: [gaItem(p)] });
       } else if (type === "cart" && p) {
         send("AddToCart", one(p, qty));
         if (ga) ga("event", "add_to_cart", { currency: "BDT", value: p.price * qty, items: [gaItem(p, qty)] });
+        dl("add_to_cart", { currency: "BDT", value: p.price * qty, items: [gaItem(p, qty)] });
       } else if (type === "wishlist" && p) {
         send("AddToWishlist", one(p, 1));
         if (ga) ga("event", "add_to_wishlist", { currency: "BDT", value: p.price, items: [gaItem(p)] });
+        dl("add_to_wishlist", { currency: "BDT", value: p.price, items: [gaItem(p)] });
       } else if (type === "category") {
         var ids = (info.ids || []).slice(0, 20);
         send("ViewCategory", { content_category: info.name || "", content_ids: ids, content_type: "product_group" }, true);
         if (ga) ga("event", "view_item_list", { item_list_name: info.name || "" });
+        dl("view_item_list", { item_list_name: info.name || "", items: ids.map(function (id) { return { item_id: id }; }) });
       } else if (type === "checkout" || type === "payment") {
         var b = bag(), d = many(b);
         if (type === "payment") d.payment_method = info.method || "";
         send(type === "checkout" ? "InitiateCheckout" : "AddPaymentInfo", d);
         if (ga) ga("event", type === "checkout" ? "begin_checkout" : "add_payment_info", Object.assign({ currency: "BDT", value: b.value, items: b.lines.map(function (l) { return gaItem(l.p, l.qty); }) },
           type === "payment" ? { payment_type: info.method || "" } : {}));
+        dl(type === "checkout" ? "begin_checkout" : "add_payment_info", Object.assign({ currency: "BDT", value: b.value, items: b.lines.map(function (l) { return gaItem(l.p, l.qty); }) },
+          type === "payment" ? { payment_type: info.method || "" } : {}));
       } else if (type === "search" && info.q) {
         send("Search", { search_string: info.q, content_type: "product_group", content_ids: (info.ids || []).slice(0, 10) });
         if (ga) ga("event", "search", { search_term: info.q });
+        dl("search", null, { search_term: info.q });
       } else if (type === "lead") {
         send("Lead", { content_name: info.topic || "Newsletter", content_category: "email signup" });
         if (ga) ga("event", "generate_lead", { lead_source: info.topic || "newsletter" });
+        dl("generate_lead", null, { lead_source: info.topic || "newsletter" });
       } else if (type === "contact") {
         send("Contact", { content_name: info.method || "" });
         if (ga) ga("event", "contact", { method: info.method || "" });
+        dl("contact", null, { method: info.method || "" });
       } else if (type === "purchase" && info.order) {
         var o = info.order, skuOf = function (l) { return (BY_ID[l.productId] || {}).sku || l.sku; };
         // The order number is the event ID, the same one the server sends to the Conversions API
@@ -2508,6 +2522,8 @@
         if (fb) fb(placedOnly ? "trackCustom" : "track", placedOnly ? "OrderPlaced" : "Purchase", { content_ids: o.items.map(skuOf), content_type: "product_group",
           contents: o.items.map(function (l) { return { id: skuOf(l), quantity: l.qty, item_price: l.price }; }),
           num_items: o.items.reduce(function (s, l) { return s + l.qty; }, 0), value: o.total, currency: "BDT", order_id: o.number }, { eventID: placedOnly ? "op." + o.number : o.number });
+        dl("purchase", { transaction_id: o.number, currency: "BDT", value: o.total, shipping: o.shipping || 0, coupon: o.coupon || undefined,
+          items: o.items.map(function (l) { return { item_id: skuOf(l), item_name: l.name, item_variant: l.color, price: l.price, quantity: l.qty }; }) }, { event_id: placedOnly ? "op." + o.number : o.number });
         if (ga) ga("event", "purchase", { transaction_id: o.number, currency: "BDT", value: o.total, shipping: o.shipping || 0, coupon: o.coupon || undefined,
           items: o.items.map(function (l) { return { item_id: skuOf(l), item_name: l.name, item_variant: l.color, price: l.price, quantity: l.qty }; }) });
       }
