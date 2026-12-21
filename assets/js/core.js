@@ -220,7 +220,7 @@
     return { id: o.id, number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
       customer: { name: o.customer.name, phone: o.customer.phone, address: o.customer.address, area: o.customer.area || "", city: o.customer.city }, place: o.place || null, itemCount: o.items.reduce(function (s, i) { return s + i.qty; }, 0), total: o.total,
       pathao: o.pathao && o.pathao.consignmentId ? { consignmentId: o.pathao.consignmentId, status: o.pathao.status || "", lastUpdate: o.pathao.lastUpdate || o.pathao.sentAt || 0 } : null,
-      trackingUrl: o.courier && o.courier.trackingUrl || "" };
+      trackingUrl: o.courier && o.courier.trackingUrl || "", fake: !!o.fake };
   }
   function chatSummary(c) {
     var last = c.messages[c.messages.length - 1];
@@ -1067,7 +1067,9 @@
     }, { readonly: true });
 
     route("POST", "/api/orders", null, function (c) {
-      var db = c.db, b = c.body || {}, cu = b.customer || {};
+      var db = c.db, b = c.body || {}, cu = b.customer || {}, device = str((b.meta || {}).sid, 40);
+      // A device (browser) marked as fake can't order again (Admin › Orders › Blocked)
+      if (deviceBlocked(db, device)) fail(403, "Sorry, we couldn't take this order online. Please call or message us on Facebook to order.");
       var info = { name: str(cu.name, 80), phone: str(cu.phone, 20), email: str(cu.email, 120), address: str(cu.address, 300), city: str(cu.city, 60), area: str(cu.area, 80) };
       // City and Area picked from Pathao's own lists at checkout, so the parcel can be sent without choosing them again
       var place = b.place && int(b.place.cityId) && int(b.place.zoneId) ? { cityId: int(b.place.cityId), zoneId: int(b.place.zoneId), city: str(b.place.city, 60), zone: str(b.place.zone, 80) } : null;
@@ -1100,7 +1102,7 @@
         place: place,
         shippingZone: q.zone ? { id: q.zone.id, name: q.zone.name, days: q.zone.days } : null,
         items: q.lines, subtotal: q.subtotal, discount: q.discount, coupon: q.coupon ? q.coupon.code : "", shipping: q.shipping, total: q.total,
-        note: str(b.note, 500), source: str(b.source, 40) || "website",
+        note: str(b.note, 500), source: str(b.source, 40) || "website", device: device,
         history: [{ at: t, status: "pending", note: "Order placed" + (pay === "cod" ? " · cash on delivery" : manualPay ? " · " + PAY_NAMES[pay] + " Send Money, TrxID " + manualPay.trxId + " from " + manualPay.sender + ". Check it, then set Payment to Paid." : " · paying online"), by: "Customer" }]
       };
       if (manualPay) { order.paymentRef = manualPay.trxId; order.paymentSender = manualPay.sender; }
@@ -1137,6 +1139,41 @@
       }
       return { order: publicOrder(order) };
     }, { status: 201 });
+
+    // Fake orders. "Mark as fake order" (with Cancel) blocks the browser the order came from, using the hidden
+    // visitor ID the website keeps on each device. New orders with the same name or address as a fake order get a warning.
+    function deviceBlocked(db, device) { return !!device && (db.blocked || []).some(function (x) { return x.device === device; }); }
+    var fakeKey = function (v) { return String(v || "").toLowerCase().replace(/[\s.,;:'"`()\/#\-_]+/g, ""); };
+    function fakeIndex(db) {
+      var idx = { name: {}, address: {} };
+      db.orders.forEach(function (o) {
+        if (!o.fake) return;
+        var n = fakeKey(o.customer.name), a = fakeKey(o.customer.address);
+        if (n.length >= 3) (idx.name[n] = idx.name[n] || []).push(o.number);
+        if (a.length >= 6) (idx.address[a] = idx.address[a] || []).push(o.number);
+      });
+      return idx;
+    }
+    // [{ number: "RV1005", why: ["name", "address"] }] for fake orders this order looks like
+    function suspectOf(idx, o) {
+      if (o.fake) return [];
+      var hits = {};
+      ["name", "address"].forEach(function (k) {
+        (idx[k][fakeKey(o.customer[k])] || []).forEach(function (n) { if (n !== o.number) (hits[n] = hits[n] || []).push(k); });
+      });
+      return Object.keys(hits).slice(0, 5).map(function (n) { return { number: n, why: hits[n] }; });
+    }
+    route("GET", "/api/blocked", "orders", function (c) {
+      return { blocked: (c.db.blocked || []).map(function (x) {
+        return Object.assign({}, x, { orders: c.db.orders.filter(function (o) { return o.device === x.device; }).length });
+      }) };
+    }, { readonly: true });
+    route("POST", "/api/blocked/remove", "orders", function (c) {
+      var d = str(c.body.device, 40), before = (c.db.blocked || []).length;
+      c.db.blocked = (c.db.blocked || []).filter(function (x) { return x.device !== d; });
+      if (c.db.blocked.length === before) fail(404, "This device isn't blocked.");
+      return { ok: true };
+    });
 
     function publicOrder(o) {
       return { number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
@@ -1881,13 +1918,13 @@
         if (q && (o.number + " " + o.customer.name + " " + o.customer.phone + " " + (o.customer.email || "")).toLowerCase().indexOf(q) < 0) return false;
         return true;
       }).sort(function (a, b) { return b.createdAt - a.createdAt; });
-      var full = bool(c.query.full);
-      return { orders: list.map(full ? clone : orderSummary), total: list.length };
+      var full = bool(c.query.full), idx = fakeIndex(c.db);
+      return { orders: list.map(function (o) { var x = full ? clone(o) : orderSummary(o); x.suspect = suspectOf(idx, o); return x; }), total: list.length };
     }, { readonly: true });
     route("GET", "/api/orders/:id", "orders", function (c) {
       var o = c.db.orders.filter(function (x) { return x.id === c.params.id || x.number === String(c.params.id).toUpperCase(); })[0];
       if (!o) fail(404, "Order not found.");
-      return { order: o, acoreOn: acoreSettings(c.db).enabled };
+      return { order: o, acoreOn: acoreSettings(c.db).enabled, suspect: suspectOf(fakeIndex(c.db), o), deviceBlocked: deviceBlocked(c.db, o.device) };
     }, { readonly: true });
     route("DELETE", "/api/orders/:id", "orders", function (c) {
       if (!canTrashOrders(c.auth)) fail(403, "You don't have permission to delete orders. Ask the store owner.");
@@ -1916,6 +1953,17 @@
       }
       if (b.tracking !== undefined && str(b.tracking, 120) !== (o.tracking || "")) { o.tracking = str(b.tracking, 120); changes.push("Tracking: " + (o.tracking || "removed")); }
       if (b.paymentRef !== undefined) o.paymentRef = str(b.paymentRef, 120);
+      // "Mark as fake order" (only with Cancel): this device can't order again, and look-alike orders get a warning
+      if (b.fake === true && o.status === "cancelled" && !o.fake) {
+        o.fake = true;
+        var blockedNow = !!o.device && !deviceBlocked(db, o.device);
+        if (blockedNow) db.blocked.unshift({ device: o.device, at: now(), order: o.number, name: o.customer.name, phone: o.customer.phone, by: c.auth ? c.auth.name : "" });
+        changes.push("Marked as fake order" + (blockedNow ? " · device blocked" : o.device ? " · device was already blocked" : " · no device ID saved, so only the name and address warning applies"));
+      } else if (b.fake === false && o.fake) {
+        o.fake = false;
+        db.blocked = (db.blocked || []).filter(function (x) { return x.order !== o.number; });
+        changes.push("Not a fake order · device unblocked");
+      }
       var note = str(b.note, 500);
       if (!changes.length && !note) return { order: o };
       if (b.status) statusEmail(db, o);
@@ -2979,7 +3027,7 @@
   // ---------------------------------------------------------------------------
   function freshDb(seed) {
     var db = clone(seed);
-    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
+    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
     db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus"];
@@ -2992,6 +3040,7 @@
     var done = db.upgrades = db.upgrades || [], changed = false;
     if (!db.franchise) db.franchise = [];
     if (!db.carts) db.carts = [];
+    if (!db.blocked) db.blocked = [];
     if (!db.emailLog) db.emailLog = [];
     if (!db.subscribers) db.subscribers = [];
     if (!db.trash) db.trash = [];

@@ -103,6 +103,39 @@ async function main() {
   assert.equal(r.body.product.variants[1].stock, stockBefore);
   console.log("✓ tracking and cancel restock");
 
+  // Fake orders: "Mark as fake order" blocks the device; same name or address gets a warning
+  var fakeOrder = function (sid, name, address) {
+    return { customer: { name: name, phone: "01812345678", address: address, city: "Dhaka" }, meta: { sid: sid },
+      items: [{ productId: product.id, variantId: variant.id, qty: 1 }], zone: "inside-dhaka", paymentMethod: "cod", agree: true };
+  };
+  r = await call("POST", "/api/orders", fakeOrder("dev-fake-1", "Fake Buyer", "House 9, Road 9, Mirpur"));
+  assert.equal(r.status, 201);
+  var fake = r.body.order;
+  assert.equal(fake.device, undefined, "customers never see the device ID");
+  r = await call("PATCH", "/api/orders/" + fake.number, { status: "cancelled", fake: true, note: "Fake" }, token);
+  assert.equal(r.body.order.fake, true);
+  r = await call("GET", "/api/blocked", null, token);
+  assert.equal(r.body.blocked.length, 1); assert.equal(r.body.blocked[0].order, fake.number);
+  assert.equal((await call("GET", "/api/blocked")).status, 401);
+  r = await call("POST", "/api/orders", fakeOrder("dev-fake-1", "Someone Else", "Other address 12"));
+  assert.equal(r.status, 403, "blocked device can't order");
+  r = await call("POST", "/api/orders", fakeOrder("dev-new-2", "fake  buyer", "House 9 Road 9 Mirpur"));
+  assert.equal(r.status, 201, "a new device can order");
+  var look = r.body.order.number;
+  r = await call("GET", "/api/orders/" + look, null, token);
+  assert.equal(r.body.suspect.length, 1); assert.equal(r.body.suspect[0].number, fake.number); assert.deepEqual(r.body.suspect[0].why, ["name", "address"]);
+  r = await call("GET", "/api/orders", null, token);
+  assert.equal(r.body.orders.filter(function (o) { return o.number === look; })[0].suspect[0].number, fake.number);
+  await call("PATCH", "/api/orders/" + look, { status: "cancelled" }, token);
+  r = await call("POST", "/api/blocked/remove", { device: "dev-fake-1" }, token);
+  assert.equal(r.status, 200);
+  r = await call("POST", "/api/orders", fakeOrder("dev-fake-1", "Real Buyer", "Somewhere else 44"));
+  assert.equal(r.status, 201, "unblocked device can order again");
+  await call("PATCH", "/api/orders/" + r.body.order.number, { status: "cancelled" }, token);
+  r = await call("PATCH", "/api/orders/" + fake.number, { fake: false }, token);
+  assert.equal(r.body.order.fake, false);
+  console.log("✓ mark as fake order: device blocked, look-alike orders flagged, unblock and undo work");
+
   // Products
   r = await call("POST", "/api/products", { name: "Test Tee", price: 500, categoryIds: ["cat_men"], attributes: [{ name: "Size", values: ["M", "L"] }],
     variants: [{ options: { Size: "M" }, stock: 3 }, { options: { Size: "L" }, stock: 0 }] }, token);
