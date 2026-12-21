@@ -113,9 +113,9 @@
   var ready = detect().then(function (m) {
     mode = m;
     if (m === "server") return m;
-    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1202")))
-      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1202")); })
-      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1202")).catch(function () {}); })
+    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1203")))
+      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1203")); })
+      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1203")).catch(function () {}); })
       .then(function () { startDemo(); return m; });
   });
 
