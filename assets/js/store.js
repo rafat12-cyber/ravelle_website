@@ -417,6 +417,8 @@
     var nav = navHTML();
     $(".hero .nav").outerHTML = nav;
     $("#topbar").innerHTML = '<div class="topbar__inner">' + nav + "</div>";
+    // the page shows this saved menu at once on the next visit, before the scripts load (no logo-only header)
+    if (!EDIT) try { localStorage.setItem("rv:nav", nav); } catch (e) {}
     var st = S.settings.store || {};
     var lay = LAY(), ann = $("#announce");
     ann.hidden = !S.settings.announcement || lay.header.announce === false;
@@ -2453,11 +2455,11 @@
     };
     // One product, in the shape Meta's catalog and Advantage+ ads expect
     var one = function (x, q) {
-      return { content_ids: [x.sku], content_name: x.name, content_category: catOf(x), content_type: "product",
+      return { content_ids: [x.sku], content_name: x.name, content_category: catOf(x), content_type: "product_group",
         contents: [{ id: x.sku, quantity: q, item_price: x.price }], value: x.price * q, currency: "BDT" };
     };
     var many = function (b) {
-      return { content_ids: b.lines.map(function (l) { return l.p.sku; }), content_type: "product", contents: b.lines.map(function (l) { return { id: l.p.sku, quantity: l.qty, item_price: l.p.price }; }),
+      return { content_ids: b.lines.map(function (l) { return l.p.sku; }), content_type: "product_group", contents: b.lines.map(function (l) { return { id: l.p.sku, quantity: l.qty, item_price: l.p.price }; }),
         num_items: b.units, value: b.value, currency: "BDT" };
     };
     var send = function (name, params, custom) { if (fb) fb(custom ? "trackCustom" : "track", name, params || {}, opt); };
@@ -2477,7 +2479,7 @@
         if (ga) ga("event", "add_to_wishlist", { currency: "BDT", value: p.price, items: [gaItem(p)] });
       } else if (type === "category") {
         var ids = (info.ids || []).slice(0, 20);
-        send("ViewCategory", { content_category: info.name || "", content_ids: ids, content_type: "product" }, true);
+        send("ViewCategory", { content_category: info.name || "", content_ids: ids, content_type: "product_group" }, true);
         if (ga) ga("event", "view_item_list", { item_list_name: info.name || "" });
       } else if (type === "checkout" || type === "payment") {
         var b = bag(), d = many(b);
@@ -2486,7 +2488,7 @@
         if (ga) ga("event", type === "checkout" ? "begin_checkout" : "add_payment_info", Object.assign({ currency: "BDT", value: b.value, items: b.lines.map(function (l) { return gaItem(l.p, l.qty); }) },
           type === "payment" ? { payment_type: info.method || "" } : {}));
       } else if (type === "search" && info.q) {
-        send("Search", { search_string: info.q, content_type: "product", content_ids: (info.ids || []).slice(0, 10) });
+        send("Search", { search_string: info.q, content_type: "product_group", content_ids: (info.ids || []).slice(0, 10) });
         if (ga) ga("event", "search", { search_term: info.q });
       } else if (type === "lead") {
         send("Lead", { content_name: info.topic || "Newsletter", content_category: "email signup" });
@@ -2499,7 +2501,7 @@
         // The order number is the event ID, the same one the server sends to the Conversions API
         // "Confirmed" mode: the server sends Purchase once the order is confirmed; the browser only says an order was placed
         var placedOnly = (S.settings.code || {}).purchaseWhen !== "placed";
-        if (fb) fb(placedOnly ? "trackCustom" : "track", placedOnly ? "OrderPlaced" : "Purchase", { content_ids: o.items.map(skuOf), content_type: "product",
+        if (fb) fb(placedOnly ? "trackCustom" : "track", placedOnly ? "OrderPlaced" : "Purchase", { content_ids: o.items.map(skuOf), content_type: "product_group",
           contents: o.items.map(function (l) { return { id: skuOf(l), quantity: l.qty, item_price: l.price }; }),
           num_items: o.items.reduce(function (s, l) { return s + l.qty; }, 0), value: o.total, currency: "BDT", order_id: o.number }, { eventID: placedOnly ? "op." + o.number : o.number });
         if (ga) ga("event", "purchase", { transaction_id: o.number, currency: "BDT", value: o.total, shipping: o.shipping || 0, coupon: o.coupon || undefined,

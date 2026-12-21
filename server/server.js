@@ -216,7 +216,7 @@ function catalogWatch(event, data) {
   if (!catalogConf() || !data) return;
   var mark = function (pid, sku) { if (pid) catalogPending[pid] = catalogPending[pid] || sku || true; };
   if (event === "product.created" || event === "product.updated") mark(data.id, data.sku);
-  else if (event === "product.deleted") catalogPending["deleted:" + data.sku] = data.sku;
+  else if (event === "product.deleted") catalogPending["deleted:" + data.sku] = Seo.catalogIds(data);
   else if (event === "stock.updated") mark(data.productId, data.sku);
   // Orders take stock out (and cancelled or returned ones put it back)
   else if (event === "order.created" || event === "order.updated") (data.items || []).forEach(function (i) { mark(i.productId); });
@@ -225,24 +225,32 @@ function catalogWatch(event, data) {
   catalogTimer = setTimeout(catalogFlush, 3000);
 }
 function catalogFlush() {
-  var conf = catalogConf(), keys = Object.keys(catalogPending), base = PUBLIC_URL;
+  var conf = catalogConf(), keys = Object.keys(catalogPending), base = PUBLIC_URL, catalogPending0 = catalogPending;
   catalogPending = {};
   if (!conf || !keys.length) return;
   var requests = [];
   keys.forEach(function (k) {
-    if (k.indexOf("deleted:") === 0) return requests.push({ method: "DELETE", data: { id: k.slice(8) } });
+    if (k.indexOf("deleted:") === 0) {
+      var gone = catalogPending0[k];
+      return (Array.isArray(gone) ? gone : [k.slice(8)]).forEach(function (id) { requests.push({ method: "DELETE", data: { id: id } }); });
+    }
     var p = db.products.filter(function (x) { return x.id === k; })[0];
-    var item = p && p.status !== "draft" ? Seo.metaItem(db, base, p) : null;
-    if (item) requests.push({ method: "UPDATE", data: item });
-    else if (p && p.sku) requests.push({ method: "DELETE", data: { id: p.sku } });
+    if (p) requests = requests.concat(catalogRequests(p, base));
   });
   catalogSend(conf, requests, "update");
 }
+// A product's catalog requests: one UPDATE per size, and a DELETE for every id it had before that is no
+// longer an item (the old one-row-per-product id, an old SKU, a removed size). Drafts are removed.
+function catalogRequests(p, base) {
+  var items = p.status !== "draft" ? Seo.metaItems(db, base, p) : [], ids = items.map(function (d) { return d.id; });
+  return Seo.catalogIds(p).filter(function (id) { return ids.indexOf(id) < 0; }).map(function (id) { return { method: "DELETE", data: { id: id } }; })
+    .concat(items.map(function (d) { return { method: "UPDATE", data: d }; }));
+}
 function catalogSyncAll() {
-  var conf = catalogConf();
-  var requests = Seo.catalogProducts(db).map(function (p) { return { method: "UPDATE", data: Seo.metaItem(db, PUBLIC_URL, p) }; }).filter(function (r) { return r.data; });
+  var conf = catalogConf(), list = Seo.catalogProducts(db), requests = [];
+  list.forEach(function (p) { requests = requests.concat(catalogRequests(p, PUBLIC_URL)); });
   catalogSend(conf, requests, "sync");
-  return { ok: true, sent: requests.length, message: "Sending " + requests.length + " products to the Meta catalog. The result shows here in a few seconds." };
+  return { ok: true, sent: list.length, message: "Sending " + list.length + " products (one item per size) to the Meta catalog. The result shows here in a few seconds." };
 }
 function catalogSend(conf, requests, kind) {
   if (!requests.length) return;
