@@ -107,7 +107,7 @@ button { font: inherit; color: inherit; }
 .slat.is-building > img { visibility: hidden; }
 
 /* 1. Hero ----------------------------------------------------------------- */
-.hero { padding: max(10px, env(safe-area-inset-top, 0px)) var(--gut-r) 0 var(--gut); }
+.hero { padding: 10px var(--gut-r) 0 var(--gut); }
 .hero__panel {
   position: relative; overflow: hidden;
   border-radius: var(--r-lg);
