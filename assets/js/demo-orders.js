@@ -4,8 +4,8 @@
 // trouser pieces only. Up to the 15th everything sells at its normal price; from the 16th hoodies are
 // ৳1090 and jackets show ৳1890, but jackets and sweat shirts have sold out by then, so after the
 // 15th only hoodies (and a few trousers) sell. Trousers never get a discount. The first 167 orders were
-// confirmed and shipped; 10% came back as returns and the rest were delivered (cash collected), just
-// under ৳3.1 lakh in all. The rest are pending. Jackets and sweat shirts end up sold out,
+// confirmed and shipped; 10% came back as returns. The rest add up to just under ৳3.1 lakh: the older
+// ones delivered (cash collected, under ৳2.91 lakh), the newest still with the courier. The rest are pending. Jackets and sweat shirts end up sold out,
 // and each hoodie has a size or two sold out. Every customer has their own name and number.
 (function (root) {
   var DAYS = { 7: 1, 8: 7, 9: 9, 10: 7, 11: 14, 12: 16, 13: 18, 14: 19, 15: 17, 16: 20, 17: 19, 18: 20 };
@@ -111,6 +111,9 @@
     for (k = 0; kept() > CAP && k < SHIPPED; k++) if (!returned[k] && orders[k].items[0].price > 1500) orders[k].items[0] = line("trouser", orders[k].day);
     for (k = 0; kept() < CAP - 2200 && k < SHIPPED; k++) if (!returned[k] && orders[k].items.length === 1) orders[k].items.push(line("trouser", orders[k].day));
 
+    // Delivered (cash collected) stays under ৳2.91 lakh, oldest first; the newest shipped parcels are
+    // still with the courier, so delivered + on the way stays under ৳3.1 lakh
+    var deliveredSum = 0, DELIVERED_CAP = 291000;
     db.counters = db.counters || {};
     var num = Math.max(1000, parseInt(db.counters.order, 10) || 1000);
     orders.forEach(function (o, n) {
@@ -121,7 +124,10 @@
         h.push({ at: t + 3 * 36e5, status: "confirmed", note: "Confirmed by phone", by: "Rafat" });
         h.push({ at: t + 20 * 36e5, status: "shipped", note: "Handed to Pathao", by: "Rafat" });
         if (returned[n]) { h.push({ at: Math.min(t + 3 * 864e5, LAST_T), status: "returned", note: "Customer refused the parcel", by: "Rafat" }); status = "returned"; }
-        else { h.push({ at: Math.min(t + (w0(o) ? 2 : 3) * 864e5, LAST_T), status: "delivered", note: "Delivered · cash collected", by: "Pathao" }); status = "delivered"; }
+        else if (deliveredSum + sumOf(o) <= DELIVERED_CAP) {
+          deliveredSum += sumOf(o);
+          h.push({ at: Math.min(t + (w0(o) ? 2 : 3) * 864e5, LAST_T), status: "delivered", note: "Delivered · cash collected", by: "Pathao" }); status = "delivered";
+        } else status = "shipped"; // with the courier, not received yet
       }
       var subtotal = o.items.reduce(function (s, it) { return s + it.lineTotal; }, 0), w = o.who;
       var cust = { id: "cus_demo_" + (n + 1), phone: w.phone, name: w.name, email: "", address: w.address, city: w.city, createdAt: t, updatedAt: t };

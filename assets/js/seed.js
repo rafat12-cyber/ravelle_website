@@ -339,9 +339,9 @@
     },
     // Home page popup banner (Admin › Popup banner): shows 2 seconds after the home page opens, once per visit
     popup: {
-      enabled: true, delay: 2, image: "assets/img/home/h-tee-cat-full.webp", mobileImage: "", imageAlt: "Model in an oversized T-shirt in brick red with black trousers",
-      eyebrow: "This week only", title: "Fearless drop\n25% off", text: "The new Fearless oversized tees in four washes. Cash on delivery all over Bangladesh.",
-      buttonText: "Shop the drop", buttonLink: "#on-sale", version: 1
+      enabled: true, delay: 2, image: "assets/img/home/h-popup-winter.webp", mobileImage: "", imageAlt: "Three models from the back in the Fearless hoodie in grey, the RVCHL hoodie in maroon and a black RVCHL sweatshirt",
+      eyebrow: "Winter 26/27", title: "Winter\nhoodie sale", text: "Oversized hoodies for the cold days. Cash on delivery all over Bangladesh.",
+      buttonText: "Shop hoodies", buttonLink: "#category/hoodie", version: 2
     },
     // Store locations: shops are grouped by district, in the order set in districtOrder (Admin › Pages › Store locations)
     stores: {
