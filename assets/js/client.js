@@ -56,9 +56,25 @@
     try { var raw = localStorage.getItem(DB_KEY); if (raw) return JSON.parse(raw); } catch (e) {}
     return null;
   }
+  // Older demo versions stay in the browser under their own keys and fill its storage (about 5 MB), so the new demo
+  // couldn't save and the store came up empty. Only this version's copy is kept.
+  function dropOldDbs() {
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf("ravelle:demo-db:") === 0 && k !== DB_KEY) localStorage.removeItem(k);
+      }
+    } catch (e) {}
+  }
+  dropOldDbs();
   function writeDb(db) {
-    try { localStorage.setItem(DB_KEY, JSON.stringify(db)); }
-    catch (e) { throw { status: 507, message: "This browser is out of storage for the demo. Delete some media or reset the demo." }; }
+    var data = JSON.stringify(db);
+    try { localStorage.setItem(DB_KEY, data); }
+    catch (e) {
+      dropOldDbs();
+      try { localStorage.setItem(DB_KEY, data); }
+      catch (e2) { throw { status: 507, message: "This browser is out of storage for the demo. Delete some media or reset the demo." }; }
+    }
   }
   function startDemo() {
     var host = {
@@ -113,9 +129,9 @@
   var ready = detect().then(function (m) {
     mode = m;
     if (m === "server") return m;
-    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1205")))
-      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1205")); })
-      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1205")).catch(function () {}); })
+    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1206")))
+      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1206")); })
+      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1206")).catch(function () {}); })
       .then(function () { startDemo(); return m; });
   });
 
