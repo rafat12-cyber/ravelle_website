@@ -3068,7 +3068,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email", "no-tee-looks"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email", "no-tee-looks", "popup-off"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3399,6 +3399,13 @@
         if (/^Eleven looks, /.test(tl.sub || "")) tl.sub = tl.sub.replace(/^Eleven looks, /, "Eight looks, ");
       }
       done.push("no-tee-looks");
+      changed = true;
+    }
+    // Popup banner off (Rafat 2026-12-21), once at deploy. He can turn it back on in Admin › Popup banner.
+    if (done.indexOf("popup-off") < 0) {
+      var pop = (db.pages || {}).popup;
+      if (pop) pop.enabled = false;
+      done.push("popup-off");
       changed = true;
     }
     return changed;
