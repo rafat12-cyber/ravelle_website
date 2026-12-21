@@ -602,7 +602,7 @@ body.is-locked { overflow: hidden; }
 .display--page { font-size: clamp(34px, 6vw, 88px); }
 .display--page .line { display: inline; overflow: visible; }
 .pagehead__sub { margin: 0; color: var(--ink-2); font-size: 13.5px; max-width: 46ch; }
-.page { min-height: 50vh; }
+.page { min-height: 100vh; min-height: 100svh; }
 /* What the server sends inside a page before the store's JavaScript draws it (search engines read this) */
 /* The plain copy the server puts in the page (for search engines and link previews) stays invisible while the
    store's script draws the real page over it, so visitors don't see it flash and jump. If the script fails,
@@ -995,7 +995,7 @@ details[open] > .menu__link::after { transform: rotate(45deg); }
 .paybox { padding: 14px; border-radius: 12px; background: var(--ground); display: grid; gap: 10px; }
 .paybox[hidden] { display: none; }
 .paybox p { margin: 0; font-size: 14px; line-height: 1.6; }
-.ssl-row img { max-height: 70px; width: auto; }
+.ssl-row img { max-height: 70px; width: auto; max-width: 100%; height: auto; object-fit: contain; }
 .ssl-row__fallback { display: none; color: var(--ink-2); }
 .ssl-row.no-img .ssl-row__fallback { display: block; }
 .agree { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-radius: var(--r-md); background: var(--paper); font-size: 13px; line-height: 1.5; cursor: pointer; }

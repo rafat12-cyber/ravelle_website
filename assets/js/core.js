@@ -3067,7 +3067,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3330,6 +3330,44 @@
         }
       }
       done.push("sweat-26");
+      changed = true;
+    }
+    // Search text (2026-12-21): every category gets a search title and a short paragraph where the store
+    // has none yet, and the home title/description move from the old default to one with the words people
+    // search for. Anything the owner wrote in Admin is kept.
+    if (done.indexOf("seo-2") < 0) {
+      var seedCats = {};
+      (seed.categories || []).forEach(function (c) { seedCats[c.slug] = c; });
+      (db.categories || []).forEach(function (c) {
+        var sc = seedCats[c.slug];
+        if (!sc) return;
+        if (!c.seoTitle && sc.seoTitle) c.seoTitle = sc.seoTitle;
+        if (!c.seoText && sc.seoText) c.seoText = sc.seoText;
+      });
+      var seoS = (db.settings || {}).seo, seoNew = ((seed.settings || {}).seo) || {};
+      if (seoS && seoNew.title) {
+        if (!seoS.title || seoS.title === "Ravelle – A Life Style Brand") seoS.title = seoNew.title;
+        if (!seoS.description || seoS.description === "Heavyweight oversized tees, acid washes and baggy fits from Dhaka. Designed for presence, not attention.") seoS.description = seoNew.description;
+      }
+      done.push("seo-2");
+      changed = true;
+    }
+    // Winter on the home page (2026-12-21): the Men categories list Jacket, Sweat shirt and Hoodie first, as the
+    // Men menu does (Rafat), and the sale poster stops saying "hot summer". Owner-written poster text is kept.
+    if (done.indexOf("winter-home") < 0) {
+      var wOrder = ["jacket", "sweat-shirt", "hoodie", "t-shirt", "polo", "half-shirt", "full-shirt", "trouser", "denim-pant"];
+      var wMen = (db.categories || []).filter(function (c) { return c.slug === "men"; })[0];
+      if (wMen) {
+        var wKids = (db.categories || []).filter(function (c) { return c.parentId === wMen.id; })
+          .sort(function (a, b) { var x = wOrder.indexOf(a.slug), y = wOrder.indexOf(b.slug); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || (a.order || 0) - (b.order || 0); });
+        wKids.forEach(function (c, i) { c.order = i + 1; });
+      }
+      var wp = ((db.pages || {}).home || {}).poster;
+      if (wp) {
+        if (wp.title === "Raining offers\nfor hot summer") wp.title = "Winter deals\non every fit";
+        if (wp.marqueeTop === "RAINING OFFERS FOR HOT SUMMER") wp.marqueeTop = "WINTER DEALS ON EVERY FIT";
+      }
+      done.push("winter-home");
       changed = true;
     }
     return changed;

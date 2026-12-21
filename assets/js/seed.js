@@ -18,15 +18,15 @@
   // ---------------------------------------------------------------------------
   var CATS = [
     ["men", "Men", null, 1, "assets/img/home/h-look-3.webp", "Oversized tees, shirts and trousers."],
-    ["t-shirt", "T-shirt", "men", 1, "assets/img/home/h-hero.webp", "Heavyweight oversized tees."],
-    ["polo", "Polo", "men", 2, "", ""],
-    ["half-shirt", "Half shirt", "men", 3, "", ""],
-    ["full-shirt", "Full shirt", "men", 4, "", ""],
-    ["trouser", "Trouser", "men", 5, "", ""],
-    ["denim-pant", "Denim pant", "men", 6, "", ""],
-    ["jacket", "Jacket", "men", 7, "", "Suede leather and old money check jackets."],
-    ["sweat-shirt", "Sweat shirt", "men", 8, "", "Crew neck and half-zip sweatshirts, warm and easy to wear."],
-    ["hoodie", "Hoodie", "men", 9, "", "Oversized hoodies in one-side brushed fabric."],
+    ["t-shirt", "T-shirt", "men", 4, "assets/img/home/h-hero.webp", "Heavyweight oversized tees."],
+    ["polo", "Polo", "men", 5, "", ""],
+    ["half-shirt", "Half shirt", "men", 6, "", ""],
+    ["full-shirt", "Full shirt", "men", 7, "", ""],
+    ["trouser", "Trouser", "men", 8, "", ""],
+    ["denim-pant", "Denim pant", "men", 9, "", ""],
+    ["jacket", "Jacket", "men", 1, "", "Suede leather and old money check jackets."],
+    ["sweat-shirt", "Sweat shirt", "men", 2, "", "Crew neck and half-zip sweatshirts, warm and easy to wear."],
+    ["hoodie", "Hoodie", "men", 3, "", "Oversized hoodies in one-side brushed fabric."],
     ["women", "Women", null, 2, "assets/img/c-blue.webp", "The women's line is on its way."],
     ["the-house", "The House", null, 3, "assets/img/home/h-collage-b.webp", "Five collections from Ravelle, each with its own mood."],
     ["nior-division", "Nior Division", "the-house", 1, "assets/img/home/h-house-1.webp", "Dark washes for the after hours."],
@@ -37,12 +37,24 @@
   ];
   // A short paragraph under each category's products, written for search engines (Admin › Categories)
   var SEO_TEXT = {
-    "men": "Oversized T-shirts, boxy shirts and baggy trousers for men, designed in Dhaka. Cash on delivery all over Bangladesh and exchange within 7 days.",
+    "men": "Oversized hoodies, sweatshirts, jackets, T-shirts, boxy shirts and baggy trousers for men, designed in Dhaka. Cash on delivery all over Bangladesh and exchange within 7 days.",
     "t-shirt": "Ravelle oversized T-shirts are cut heavy, with a dropped shoulder and a boxy, relaxed fit. Choose printed graphic tees or acid-washed tees, made in Bangladesh and delivered across the country with cash on delivery.",
+    "polo": "Oversized polo shirts for men with a relaxed collar and a boxy fit. Cash on delivery all over Bangladesh.",
     "half-shirt": "Boxy fitted half-sleeve shirts with a straight hem and a relaxed shoulder. Wear one open over a tee or buttoned up on its own.",
-    "trouser": "Baggy trousers with a wide, straight leg and an easy waist. They sit right with an oversized tee or a boxy shirt."
+    "full-shirt": "Full-sleeve shirts for men with a relaxed, boxy fit, made to wear open over a tee or buttoned up. Cash on delivery all over Bangladesh.",
+    "trouser": "Baggy trousers with a wide, straight leg and an easy waist. They sit right with an oversized tee, a hoodie or a sweatshirt. Cash on delivery all over Bangladesh.",
+    "denim-pant": "Baggy denim pants for men with a wide, straight leg. Cash on delivery all over Bangladesh.",
+    "jacket": "Winter jackets for men in Bangladesh: suede leather jackets and old money check jackets with a full zip and a relaxed fit, made to layer over a tee or a hoodie. Cash on delivery all over Bangladesh and exchange within 7 days.",
+    "sweat-shirt": "Sweatshirts for men in Bangladesh: oversized crew neck sweatshirts with bold back prints and half-zip sweatshirts in solid colours, in soft fleece-back fabric for the cold months. Cash on delivery all over Bangladesh.",
+    "hoodie": "Oversized hoodies for men in Bangladesh, in one-side brushed fabric with a dropped shoulder and a roomy hood. Printed Knight Slayer, Fearless and RVCHL Dual Strike designs in solid and acid-washed colours. Cash on delivery all over Bangladesh and exchange within 7 days.",
+    "women": "Oversized clothing for women from Ravelle, coming soon. Cash on delivery all over Bangladesh."
   };
-  var SEO_TITLE = { "men": "Men's Oversized Clothing in Bangladesh", "t-shirt": "Oversized T-shirts in Bangladesh", "half-shirt": "Boxy Half Shirts in Bangladesh", "trouser": "Baggy Trousers in Bangladesh" };
+  var SEO_TITLE = {
+    "men": "Men's Oversized Clothing in Bangladesh", "t-shirt": "Oversized T-shirts in Bangladesh", "polo": "Oversized Polo Shirts for Men in Bangladesh",
+    "half-shirt": "Boxy Half Shirts in Bangladesh", "full-shirt": "Full Sleeve Shirts for Men in Bangladesh", "trouser": "Baggy Trousers in Bangladesh",
+    "denim-pant": "Baggy Denim Pants for Men in Bangladesh", "jacket": "Winter Jackets for Men in Bangladesh", "sweat-shirt": "Sweatshirts for Men in Bangladesh",
+    "hoodie": "Oversized Hoodies for Men in Bangladesh", "women": "Women's Oversized Clothing in Bangladesh"
+  };
   var categories = CATS.map(function (c) {
     return { id: "cat_" + c[0].replace(/-/g, "_"), slug: c[0], name: c[1], parentId: c[2] ? "cat_" + c[2].replace(/-/g, "_") : null,
       order: c[3], image: c[4], description: c[5], seoText: SEO_TEXT[c[0]] || "", seoTitle: SEO_TITLE[c[0]] || "", createdAt: T0 };
@@ -255,7 +267,7 @@
       tradeLicense: "TRAD/DNCC/XXXXXX/2026", tin: "XXXXXXXXXXXX", dbid: "XXXXXXXXXX", bin: "", website: "https://ravellebd.com"
     },
     social: { facebook: "https://www.facebook.com/profile.php?id=61590338530147", instagram: "https://www.instagram.com/ravellebd/", tiktok: "", youtube: "" },
-    seo: { title: "Ravelle – A Life Style Brand", description: "Heavyweight oversized tees, acid washes and baggy fits from Dhaka. Designed for presence, not attention." },
+    seo: { title: "Oversized Hoodies, T-shirts & Baggy Trousers in Bangladesh | Ravelle", description: "Shop Ravelle oversized hoodies, sweatshirts, jackets, T-shirts and baggy trousers, designed in Dhaka. Cash on delivery all over Bangladesh." },
     shipping: {
       zones: [
         { id: "inside-dhaka", name: "Inside Dhaka", fee: 70, days: "1–3 days" },
@@ -303,9 +315,9 @@
         card2: { image: "assets/img/home/h-trouser-cat-full.webp", meta: "Shop trousers →", title: "Baggy\nTrouser", link: "#category/trouser" }
       },
       poster: {
-        kicker: "Up to 31% off", title: "Raining offers\nfor hot summer", cta: "Shop the sale", ctaLink: "#on-sale",
+        kicker: "Up to 31% off", title: "Winter deals\non every fit", cta: "Shop the sale", ctaLink: "#on-sale",
         image: "assets/img/home/h-poster-duo.webp", imageAlt: "Two models in the Fearless oversized T-shirt, in black and in ocean blue",
-        marqueeTop: "RAINING OFFERS FOR HOT SUMMER", marqueeBottom: "OWN THE STREET"
+        marqueeTop: "WINTER DEALS ON EVERY FIT", marqueeBottom: "OWN THE STREET"
       },
       arrivals: {
         titleStart: "Fresh fits for your", accent: "next", titleEnd: "move!",

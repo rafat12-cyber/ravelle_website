@@ -1871,7 +1871,7 @@
     };
     return (pay.cod ? radio("cod", "Cash on delivery", "Pay the rider when your order arrives.") : "") +
       (pay.sslcommerz ? radio("sslcommerz", "Pay online", "Card, mobile banking or internet banking, secured by SSLCOMMERZ.") +
-        '<div class="ssl-row"><img src="https://securepay.sslcommerz.com/public/image/SSLCommerz-Pay-With-logo-All-Size-03.png" alt="Pay with SSLCOMMERZ: cards, mobile banking and internet banking" loading="lazy" onerror="this.parentNode.classList.add(\'no-img\');this.remove()"><span class="ssl-row__fallback mono">Secured by SSLCOMMERZ</span></div>' : "") +
+        '<div class="ssl-row"><img src="assets/img/sslcommerz-row.webp" width="4263" height="140" alt="Pay with SSLCOMMERZ: cards, mobile banking and internet banking" loading="lazy" onerror="this.parentNode.classList.add(\'no-img\');this.remove()"><span class="ssl-row__fallback mono">Secured by SSLCOMMERZ</span></div>' : "") +
       (pay.bkash ? manual("bkash", "bKash", pay.bkash) : "") +
       (pay.nagad ? manual("nagad", "Nagad", pay.nagad) : "");
   }

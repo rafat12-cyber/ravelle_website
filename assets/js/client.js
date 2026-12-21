@@ -9,7 +9,7 @@
     var s = document.currentScript && document.currentScript.src;
     return s ? s.replace(/assets\/js\/client\.js.*$/, "") : "";
   })();
-  var DB_KEY = "ravelle:demo-db:v48";
+  var DB_KEY = "ravelle:demo-db:v49";
   var DEMO_LOGIN = { email: "admin@ravellebd.com", password: "ravelle-demo" };
 
   // The server stamps the current asset version on the page (cache busting); the demo uses the fixed one
@@ -26,6 +26,8 @@
 
   function detect() {
     if (location.protocol === "file:") return Promise.resolve("demo");
+    // a page the store server wrote itself (it carries this mark): no need to ask /api/health
+    if (document.querySelector('meta[name="rv-code"][content="server"]')) return Promise.resolve("server");
     // ?demo forces the browser demo, but never on a page served by the store server
     if (/[?&]demo\b/.test(location.search) && !document.querySelector('meta[name="rv-v"]')) return Promise.resolve("demo");
     var ctl = window.AbortController ? new AbortController() : null;
@@ -111,9 +113,9 @@
   var ready = detect().then(function (m) {
     mode = m;
     if (m === "server") return m;
-    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1196")))
-      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1196")); })
-      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1196")).catch(function () {}); })
+    return (window.RavelleCore ? Promise.resolve() : loadScript("assets/js/core.js?v=" + assetV("1197")))
+      .then(function () { return window.RAVELLE_SEED ? null : loadScript("assets/js/seed.js?v=" + assetV("1197")); })
+      .then(function () { return window.RavelleDemoOrders ? null : loadScript("assets/js/demo-orders.js?v=" + assetV("1197")).catch(function () {}); })
       .then(function () { startDemo(); return m; });
   });
 
@@ -129,6 +131,11 @@
             } catch (e) { reject(e && e.status ? e : { status: 500, message: String(e && e.message || e) }); }
           }, 60);
         });
+      }
+      // the first storefront load uses the copy the server wrote into the page
+      var boot = method === "GET" && path === "/api/store" && !token && document.getElementById("rvStore");
+      if (boot) {
+        try { var data = JSON.parse(boot.textContent); boot.parentNode.removeChild(boot); return Promise.resolve(data); } catch (e) { boot.parentNode.removeChild(boot); }
       }
       return fetch(BASE + path.replace(/^\//, ""), {
         method: method,
