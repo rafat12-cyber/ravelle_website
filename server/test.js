@@ -51,7 +51,7 @@ async function main() {
   for (var i = 0; i < 50; i++) { try { await call("GET", "/api/health"); break; } catch (e) { await wait(100); } }
   var r = await call("GET", "/api/store");
   assert.equal(r.status, 200);
-  assert.equal(r.body.products.length, 76, "76 products");
+  assert.equal(r.body.products.length, 77, "77 products");
   var product = r.body.products[0], variant = product.variants[1];
   console.log("✓ storefront data:", r.body.products.length, "products,", r.body.categories.length, "categories");
 
@@ -109,11 +109,11 @@ async function main() {
   assert.equal(r.status, 201, JSON.stringify(r.body));
   var np = r.body.product;
   assert.ok(np.sku && np.variants[0].sku.indexOf(np.sku) === 0);
-  // the 76 starting products are numbered RVL-..-0001 to 0076, so the next one is 0077
-  assert.equal(np.sku, "RVL-01-0077", "SKU from category number + serial");
-  assert.equal(np.variants[0].sku, "RVL-01-0077-M");
+  // the 77 starting products are numbered RVL-..-0001 to 0077, so the next one is 0078
+  assert.equal(np.sku, "RVL-01-0078", "SKU from category number + serial");
+  assert.equal(np.variants[0].sku, "RVL-01-0078-M");
   r = await call("POST", "/api/products", { name: "Test Jacket", price: 900, categoryIds: ["cat_men", "cat_jacket"] }, token);
-  assert.equal(r.body.product.sku, "RVL-08-0078", "most specific category, next serial");
+  assert.equal(r.body.product.sku, "RVL-08-0079", "most specific category, next serial");
   r = await call("GET", "/api/products/fearless-oversized-t-shirt-yellow", null, token);
   assert.ok(/^RVL-02-\d{4}$/.test(r.body.product.sku) && r.body.product.oldSku === "RV-FRL-YLW", "starting products renumbered, old SKU kept");
   r = await call("PATCH", "/api/stock", { items: [{ sku: "RV-FRL-YLW-M", stock: 7 }] }, token);

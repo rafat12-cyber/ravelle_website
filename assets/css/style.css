@@ -107,7 +107,7 @@ button { font: inherit; color: inherit; }
 .slat.is-building > img { visibility: hidden; }
 
 /* 1. Hero ----------------------------------------------------------------- */
-.hero { padding: 10px var(--gut-r) 0 var(--gut); }
+.hero { padding: max(10px, env(safe-area-inset-top, 0px)) var(--gut-r) 0 var(--gut); }
 .hero__panel {
   position: relative; overflow: hidden;
   border-radius: var(--r-lg);
@@ -1126,8 +1126,9 @@ a.contact__card:hover, button.contact__card:hover { transform: translateY(-2px);
 .cookies { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 34; width: min(420px, calc(100vw - 100px)); display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: var(--r-md); background: var(--paper); box-shadow: 0 20px 40px -20px rgba(17,18,20,.5); font-size: 12.5px; }
 .cookies[hidden] { display: none; }
 .cookies p { margin: 0; color: var(--ink-2); }
-.demo-bar { position: fixed; left: 50%; top: 0; translate: -50% 0; z-index: 29; margin: 0; padding: 5px 14px; border-radius: 0 0 12px 12px; background: #e2ff3d; color: var(--ink); white-space: nowrap; }
+.demo-bar { position: fixed; left: 50%; top: env(safe-area-inset-top, 0px); translate: -50% 0; z-index: 29; margin: 0; padding: 5px 14px; border-radius: 0 0 12px 12px; background: #e2ff3d; color: var(--ink); white-space: nowrap; }
 .demo-bar[hidden] { display: none; }
+@media (max-width: 520px) { .demo-bar { font-size: 10px; padding: 4px 12px; } .demo-bar__more { display: none; } }
 .demo-bar a { text-decoration: underline; }
 
 /* Visual editing inside the admin panel */

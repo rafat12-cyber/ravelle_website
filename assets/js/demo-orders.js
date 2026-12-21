@@ -6,7 +6,8 @@
 // 15th only hoodies (and a few trousers) sell. Trousers never get a discount. The first 167 orders were
 // confirmed and shipped; 10% came back as returns. The rest add up to just under ৳3.1 lakh: the older
 // ones delivered (cash collected, under ৳2.91 lakh), the newest still with the courier. The rest are pending. Jackets and sweat shirts end up sold out,
-// and each hoodie has a size or two sold out. Every customer has their own name and number.
+// and each hoodie has a size or two sold out. Pieces added on or after 21 December (the RVCHL
+// sweatshirt) are new arrivals: no sample orders, full stock. Every customer has their own name and number.
 (function (root) {
   var DAYS = { 7: 1, 8: 7, 9: 9, 10: 7, 11: 14, 12: 16, 13: 18, 14: 19, 15: 17, 16: 20, 17: 19, 18: 20 };
   var TOTAL = 344, SHIPPED = 167, CAP = 310000;
@@ -46,7 +47,7 @@
       return "";
     };
     var pool = { hoodie: [], jacket: [], sweat: [], trouser: [] };
-    (db.products || []).forEach(function (p) { var k = kindOf(p); if (k && p.status === "published" && (p.variants || []).length) pool[k].push(p); });
+    (db.products || []).forEach(function (p) { var k = kindOf(p); if (k && p.status === "published" && (p.variants || []).length && !(p.createdAt >= Date.UTC(2026, 11, 21))) pool[k].push(p); });
     if (!pool.hoodie.length || !pool.trouser.length) return;
     var normal = {};
     (db.products || []).forEach(function (p) { normal[p.id] = p.price; });

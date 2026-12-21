@@ -25,7 +25,7 @@
     ["trouser", "Trouser", "men", 5, "", ""],
     ["denim-pant", "Denim pant", "men", 6, "", ""],
     ["jacket", "Jacket", "men", 7, "", "Suede leather and old money check jackets."],
-    ["sweat-shirt", "Sweat shirt", "men", 8, "", "Half-zip sweatshirts, warm and easy to wear."],
+    ["sweat-shirt", "Sweat shirt", "men", 8, "", "Crew neck and half-zip sweatshirts, warm and easy to wear."],
     ["hoodie", "Hoodie", "men", 9, "", "Oversized hoodies in one-side brushed fabric."],
     ["women", "Women", null, 2, "assets/img/c-blue.webp", "The women's line is on its way."],
     ["the-house", "The House", null, 3, "assets/img/home/h-collage-b.webp", "Five collections from Ravelle, each with its own mood."],
@@ -193,6 +193,19 @@
       createdAt: Date.UTC(2026, 10, 12) - i * 36e5, updatedAt: Date.UTC(2026, 10, 12)
     });
   });
+  // RVCHL Dual Strike sweatshirt (Rafat, 2026-12-21): M and XL only, ৳1050 marked down to ৳850.
+  // It goes first in Sweat shirt; live stores get it once through core upgradeDb ("sweat-26").
+  products.splice(Math.max(0, products.map(function (p) { return p.categoryIds.indexOf("cat_sweat_shirt") > -1; }).indexOf(true)), 0, {
+    id: "prd_rvchl_dual_strike_oversized_sweatshirt_black", slug: "rvchl-dual-strike-oversized-sweatshirt-black", sku: "RV-DSS-BLK", status: "published",
+    name: "RVCHL Dual Strike Oversized Sweatshirt – Black", color: "Black", hex: "#1f2022", price: 850, comparePrice: 1050,
+    description: "A black oversized crew neck sweatshirt with the RVCHL Dual Strike back: two red panels with a white line, the white strike mark between them, red piping along the raglan seams and down the sleeves, and RVCHL on the cuffs. Small Ravelle mark on the chest.",
+    details: ["Soft, warm fleece-back fabric", "Crew neck with ribbed cuffs and hem", "Red raglan piping and sleeve stripes", "Oversized fit with a dropped shoulder", "Model usually wears size L"],
+    images: photos("rvchl-dual-strike-oversized-sweatshirt-black", 4), sizeGuide: "",
+    categoryIds: ["cat_men", "cat_sweat_shirt"], isNew: true, featured: false, trackStock: true, stock: 0,
+    attributes: [{ name: "Size", values: ["M", "XL"] }],
+    variants: [["M", 10], ["XL", 10]].map(function (v) { return { id: "var_dss_" + v[0].toLowerCase(), sku: "RV-DSS-BLK-" + v[0], options: { Size: v[0] }, price: null, stock: v[1] }; }),
+    createdAt: Date.UTC(2026, 11, 21), updatedAt: Date.UTC(2026, 11, 21)
+  });
 
   // Oversized hoodies (December 2026), copied from the live ravellebd.com
   // store where they were added in the admin: names, text, photos, stock and
@@ -277,11 +290,11 @@
           { name: "Knight Slayer White", image: "assets/img/home/look-21.webp", imageAlt: "Model walking in the Knight Slayer oversized hoodie in white with black baggy trousers", products: "knight-slayer-overized-hoodie-solid-white" },
           { name: "Duel Sttrike Hoodie", image: "assets/img/home/look-18.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in coffee, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-coffee, baggy-trouser-black" },
           { name: "Paradox", image: "assets/img/home/look-8.webp", imageAlt: "Model in the Paradox oversized T-shirt in cream with the black baggy trouser", products: "paradox-oversized-t-shirt-cream, baggy-trouser-black" },
+          { name: "Dual Strike Sweatshirt", image: "assets/img/home/look-22.webp", imageAlt: "Model in the black RVCHL Dual Strike oversized sweatshirt, seen from the back with black jeans", products: "rvchl-dual-strike-oversized-sweatshirt-black" },
           { name: "Knight Slayer", image: "assets/img/home/look-17.webp", imageAlt: "Model in the Knight Slayer oversized hoodie in black with black track trousers", products: "knight-slayer-overized-hoodie-solid-black" },
           { name: "RVCHL Blue", image: "assets/img/home/look-11.webp", imageAlt: "Model in the RVCHL oversized T-shirt in ocean blue, seen from the back with the black baggy trouser", products: "rvchl-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
           { name: "Dual Strike Black", image: "assets/img/home/look-19.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in black, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-black, baggy-trouser-black" },
-          { name: "Fearless Blue", image: "assets/img/home/look-12.webp", imageAlt: "Model in the Fearless oversized T-shirt in ocean blue with the black baggy trouser", products: "fearless-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
-          { name: "Stride Out", image: "assets/img/home/look-6.webp", imageAlt: "Model in the Stride Out oversized T-shirt in blue with the black baggy trouser", products: "stride-out-oversized-t-shirt-blue, baggy-trouser-black" }
+          { name: "Fearless Blue", image: "assets/img/home/look-12.webp", imageAlt: "Model in the Fearless oversized T-shirt in ocean blue with the black baggy trouser", products: "fearless-oversized-t-shirt-ocean-blue, baggy-trouser-black" }
         ]
       },
       house: {

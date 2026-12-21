@@ -2925,7 +2925,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3153,6 +3153,40 @@
           .sort(function (a, b) { return pos(a.l) - pos(b.l) || a.i - b.i; }).map(function (x) { return x.l; });
       }
       done.push("trylook-ks");
+      changed = true;
+    }
+    // RVCHL Dual Strike sweatshirt (Rafat, 2026-12-21): added first in Sweat shirt, and its back photo
+    // takes the Stride Out tee's place in Try the Look (right after the Paradox look).
+    if (done.indexOf("sweat-26") < 0) {
+      var sslug = "rvchl-dual-strike-oversized-sweatshirt-black", sp = (seed.products || []).filter(function (p) { return p.slug === sslug; })[0];
+      if (sp && !(db.products || []).some(function (p) { return p.slug === sslug; })) {
+        var sBy = {}, sMap = {};
+        (db.categories || []).forEach(function (c) { sBy[c.slug] = c.id; });
+        (seed.categories || []).forEach(function (c) { if (sBy[c.slug]) sMap[c.id] = sBy[c.slug]; });
+        var snp = clone(sp);
+        snp.categoryIds = snp.categoryIds.map(function (id) { return sMap[id]; }).filter(Boolean);
+        snp.createdAt = snp.updatedAt = Date.now();
+        var scat = sBy["sweat-shirt"], sat = scat ? db.products.map(function (x) { return (x.categoryIds || []).indexOf(scat) > -1; }).indexOf(true) : -1;
+        db.products.splice(sat < 0 ? db.products.length : sat, 0, snp);
+        renumberSkus(db);
+      }
+      var stl = ((db.pages || {}).home || {}).tryLook, slook = (((((seed || {}).pages || {}).home || {}).tryLook || {}).looks || []).filter(function (l) { return /look-22\.webp$/.test(l.image); })[0];
+      if (stl && Array.isArray(stl.looks) && slook) {
+        var skey = function (l) { return String(l.products || "").split(",")[0].trim(); };
+        var before = stl.looks.length;
+        stl.looks = stl.looks.filter(function (l) { return skey(l) !== "stride-out-oversized-t-shirt-blue"; });
+        if (stl.looks.length === before && !stl.looks.some(function (l) { return skey(l) === sslug; })) {
+          // no Stride Out look here: the last summer tee look makes room instead
+          var tee = (db.categories || []).filter(function (c) { return c.slug === "t-shirt"; })[0], tees = {};
+          (db.products || []).forEach(function (p) { if (tee && (p.categoryIds || []).indexOf(tee.id) > -1) tees[p.slug] = 1; });
+          for (var li = stl.looks.length - 1; li >= 0; li--) if (tees[skey(stl.looks[li])]) { stl.looks.splice(li, 1); break; }
+        }
+        if (!stl.looks.some(function (l) { return skey(l) === sslug; })) {
+          var at = stl.looks.map(skey).indexOf("paradox-oversized-t-shirt-cream");
+          stl.looks.splice(at < 0 ? stl.looks.length : at + 1, 0, clone(slook));
+        }
+      }
+      done.push("sweat-26");
       changed = true;
     }
     return changed;
