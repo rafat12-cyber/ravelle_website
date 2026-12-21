@@ -220,7 +220,7 @@
     return { id: o.id, number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
       customer: { name: o.customer.name, phone: o.customer.phone, address: o.customer.address, area: o.customer.area || "", city: o.customer.city }, place: o.place || null, itemCount: o.items.reduce(function (s, i) { return s + i.qty; }, 0), total: o.total,
       pathao: o.pathao && o.pathao.consignmentId ? { consignmentId: o.pathao.consignmentId, status: o.pathao.status || "", lastUpdate: o.pathao.lastUpdate || o.pathao.sentAt || 0 } : null,
-      trackingUrl: o.courier && o.courier.trackingUrl || "" };
+      trackingUrl: o.courier && o.courier.trackingUrl || "", fake: !!o.fake };
   }
   function chatSummary(c) {
     var last = c.messages[c.messages.length - 1];
@@ -244,7 +244,9 @@
   function siteCode(s) {
     var c = (s && s.code) || {};
     return { head: c.head || "", bodyEnd: c.bodyEnd || "", gaId: c.gaId || "", pixelId: c.pixelId || "", capiToken: c.capiToken || "", capiTest: c.capiTest || "", gaSecret: c.gaSecret || "",
-      catalogId: c.catalogId || "", catalogToken: c.catalogToken || "" };
+      catalogId: c.catalogId || "", catalogToken: c.catalogToken || "",
+      // When Meta hears "Purchase": "confirmed" waits until the order is confirmed (or paid online), so fake cash-on-delivery orders never count as sales
+      purchaseWhen: c.purchaseWhen === "placed" ? "placed" : "confirmed" };
   }
   // The tracking snippets that go in <head>: Google Analytics 4, Meta Pixel, then any custom code
   function headCode(s) {
@@ -262,7 +264,7 @@
       payments: publicPayments(s),
       chat: { enabled: !!(s.chat && s.chat.enabled), greeting: s.chat && s.chat.greeting, title: s.chat && s.chat.title },
       seo: s.seo, announcement: s.announcement || "", lowStock: s.lowStock,
-      layout: siteLayout(s), code: { head: headCode(s), bodyEnd: siteCode(s).bodyEnd, pixelId: siteCode(s).pixelId, gaId: siteCode(s).gaId }
+      layout: siteLayout(s), code: { head: headCode(s), bodyEnd: siteCode(s).bodyEnd, pixelId: siteCode(s).pixelId, gaId: siteCode(s).gaId, purchaseWhen: siteCode(s).purchaseWhen }
     };
   }
 
@@ -280,7 +282,10 @@
     var newId = function (prefix) { return prefix + "_" + host.random(6); };
 
     function emit(db, event, data) {
-      if (host.emit) host.emit(event, clone(data), db);
+      if (!host.emit) return;
+      var out = clone(data);
+      if (out && out.metaCtx) delete out.metaCtx; // the shopper's IP and browser stay on this server
+      host.emit(event, out, db);
     }
 
     function settings(db) { return db.settings; }
@@ -562,9 +567,11 @@
     var CAPI_NAMES = { page: "PageView", view: "ViewContent", cart: "AddToCart", checkout: "InitiateCheckout", search: "Search",
       wishlist: "AddToWishlist", category: "ViewCategory", payment: "AddPaymentInfo", lead: "Lead", contact: "Contact" };
     function hashed(v) { v = String(v || "").trim().toLowerCase(); return v ? sha256(v) : undefined; }
-    function capi(c, name, eventId, custom, person) {
+    // ctx (optional) = the shopper's browser details saved with an order, for events sent later than the visit itself
+    function capi(c, name, eventId, custom, person, ctx) {
       var code = siteCode(c.db.settings), req = c.req || {}, h = req.headers || {}, m = (c.body && c.body.meta) || c.body || {};
-      if (!host.metaEvent || !code.pixelId || !code.capiToken || !eventId) return;
+      if (!host.metaEvent || !code.pixelId || !code.capiToken || !eventId) return false;
+      if (ctx) { req = { ip: ctx.ip }; h = { "user-agent": ctx.ua }; m = ctx; }
       person = person || {};
       var phone = person.phone ? "88" + normPhone(person.phone) : "";
       var names = String(person.name || "").trim().split(/\s+/);
@@ -582,6 +589,30 @@
         event: { event_name: name, event_time: Math.floor(now() / 1000), event_id: String(eventId).slice(0, 80), action_source: "website",
           event_source_url: str(m.url, 500) || undefined, user_data: user, custom_data: custom || undefined }
       });
+      return true;
+    }
+    // The shopper's browser details, kept on the order so a Purchase sent days later still matches the ad click
+    function orderMetaCtx(c) {
+      var req = c.req || {}, h = req.headers || {}, m = (c.body && c.body.meta) || {};
+      return { ip: str(req.ip, 60), ua: str(h["user-agent"], 400), fbp: str(m.fbp, 120), fbc: str(m.fbc, 300), url: str(m.url, 500), sid: str(m.sid, 40) };
+    }
+    function purchaseData(db, o) {
+      return { content_ids: o.items.map(function (it) { return baseSku(db, it); }), content_type: "product", num_items: o.items.reduce(function (n, it) { return n + it.qty; }, 0), currency: "BDT", value: o.total, delivery_category: "home_delivery",
+        contents: o.items.map(function (it) { return { id: baseSku(db, it), quantity: it.qty, item_price: it.price }; }), order_id: o.number };
+    }
+    // "Confirmed" mode: Meta hears Purchase once, when a person (or the courier, or an online payment) confirms the order is real.
+    // Cancelled or fake orders never become a Purchase, so Meta's ads learn from real buyers only.
+    var REAL_STATUSES = ["confirmed", "processing", "shipped", "delivered", "partial_return"];
+    function metaPurchase(c, o) {
+      var code = siteCode(c.db.settings);
+      // Orders placed before this change have no metaCtx: Meta already got their Purchase at checkout
+      if (code.purchaseWhen !== "confirmed" || o.metaPurchaseAt || !o.metaCtx || REAL_STATUSES.indexOf(o.status) < 0) return;
+      // Meta refuses website events older than 7 days
+      if (now() - o.createdAt > 7 * 864e5) return;
+      if (capi(c, "Purchase", o.number, purchaseData(c.db, o), o.customer, o.metaCtx || {})) {
+        o.metaPurchaseAt = now();
+        o.history.push({ at: now(), status: o.status, note: "Purchase sent to Meta (Conversions API)", internal: true });
+      }
     }
     // Google Analytics 4 Measurement Protocol: the server reports purchases and refunds itself, so sales
     // still reach GA when an ad blocker stops the browser tag. GA drops a purchase it already has (same transaction_id).
@@ -1055,7 +1086,9 @@
     }, { readonly: true });
 
     route("POST", "/api/orders", null, function (c) {
-      var db = c.db, b = c.body || {}, cu = b.customer || {};
+      var db = c.db, b = c.body || {}, cu = b.customer || {}, device = str((b.meta || {}).sid, 40);
+      // A device (browser) marked as fake can't order again (Admin › Orders › Blocked)
+      if (deviceBlocked(db, device)) fail(403, "Sorry, we couldn't take this order online. Please call or message us on Facebook to order.");
       var info = { name: str(cu.name, 80), phone: str(cu.phone, 20), email: str(cu.email, 120), address: str(cu.address, 300), city: str(cu.city, 60), area: str(cu.area, 80) };
       // City and Area picked from Pathao's own lists at checkout, so the parcel can be sent without choosing them again
       var place = b.place && int(b.place.cityId) && int(b.place.zoneId) ? { cityId: int(b.place.cityId), zoneId: int(b.place.zoneId), city: str(b.place.city, 60), zone: str(b.place.zone, 80) } : null;
@@ -1088,7 +1121,7 @@
         place: place,
         shippingZone: q.zone ? { id: q.zone.id, name: q.zone.name, days: q.zone.days } : null,
         items: q.lines, subtotal: q.subtotal, discount: q.discount, coupon: q.coupon ? q.coupon.code : "", shipping: q.shipping, total: q.total,
-        note: str(b.note, 500), source: str(b.source, 40) || "website",
+        note: str(b.note, 500), source: str(b.source, 40) || "website", device: device,
         history: [{ at: t, status: "pending", note: "Order placed" + (pay === "cod" ? " · cash on delivery" : manualPay ? " · " + PAY_NAMES[pay] + " Send Money, TrxID " + manualPay.trxId + " from " + manualPay.sender + ". Check it, then set Payment to Paid." : " · paying online"), by: "Customer" }]
       };
       if (manualPay) { order.paymentRef = manualPay.trxId; order.paymentSender = manualPay.sender; }
@@ -1115,12 +1148,51 @@
       acoreSync(c, order);
       cartsOrdered(db, order, str(b.cartId, 40));
       invoiceEmail(db, order);
-      capi(c, "Purchase", order.number, {
-        content_ids: order.items.map(function (it) { return baseSku(db, it); }), content_type: "product", num_items: order.items.reduce(function (n, it) { return n + it.qty; }, 0), currency: "BDT", value: order.total, delivery_category: "home_delivery",
-        contents: order.items.map(function (it) { return { id: baseSku(db, it), quantity: it.qty, item_price: it.price }; }), order_id: order.number
-      }, order.customer);
+      order.metaCtx = orderMetaCtx(c);
+      if (siteCode(db.settings).purchaseWhen === "placed") {
+        if (capi(c, "Purchase", order.number, purchaseData(db, order), order.customer)) order.metaPurchaseAt = now();
+      } else {
+        // Not a sale yet: Meta hears "OrderPlaced" now and "Purchase" once the order is confirmed
+        capi(c, "OrderPlaced", "op." + order.number, purchaseData(db, order), order.customer);
+        metaPurchase(c, order);
+      }
       return { order: publicOrder(order) };
     }, { status: 201 });
+
+    // Fake orders. "Mark as fake order" (with Cancel) blocks the browser the order came from, using the hidden
+    // visitor ID the website keeps on each device. New orders with the same name or address as a fake order get a warning.
+    function deviceBlocked(db, device) { return !!device && (db.blocked || []).some(function (x) { return x.device === device; }); }
+    var fakeKey = function (v) { return String(v || "").toLowerCase().replace(/[\s.,;:'"`()\/#\-_]+/g, ""); };
+    function fakeIndex(db) {
+      var idx = { name: {}, address: {} };
+      db.orders.forEach(function (o) {
+        if (!o.fake) return;
+        var n = fakeKey(o.customer.name), a = fakeKey(o.customer.address);
+        if (n.length >= 3) (idx.name[n] = idx.name[n] || []).push(o.number);
+        if (a.length >= 6) (idx.address[a] = idx.address[a] || []).push(o.number);
+      });
+      return idx;
+    }
+    // [{ number: "RV1005", why: ["name", "address"] }] for fake orders this order looks like
+    function suspectOf(idx, o) {
+      if (o.fake) return [];
+      var hits = {};
+      ["name", "address"].forEach(function (k) {
+        (idx[k][fakeKey(o.customer[k])] || []).forEach(function (n) { if (n !== o.number) (hits[n] = hits[n] || []).push(k); });
+      });
+      return Object.keys(hits).slice(0, 5).map(function (n) { return { number: n, why: hits[n] }; });
+    }
+    route("GET", "/api/blocked", "orders", function (c) {
+      return { blocked: (c.db.blocked || []).map(function (x) {
+        return Object.assign({}, x, { orders: c.db.orders.filter(function (o) { return o.device === x.device; }).length });
+      }) };
+    }, { readonly: true });
+    route("POST", "/api/blocked/remove", "orders", function (c) {
+      var d = str(c.body.device, 40), before = (c.db.blocked || []).length;
+      c.db.blocked = (c.db.blocked || []).filter(function (x) { return x.device !== d; });
+      if (c.db.blocked.length === before) fail(404, "This device isn't blocked.");
+      return { ok: true };
+    });
 
     function publicOrder(o) {
       return { number: o.number, createdAt: o.createdAt, status: o.status, paymentStatus: o.paymentStatus, paymentMethod: o.paymentMethod,
@@ -1865,13 +1937,13 @@
         if (q && (o.number + " " + o.customer.name + " " + o.customer.phone + " " + (o.customer.email || "")).toLowerCase().indexOf(q) < 0) return false;
         return true;
       }).sort(function (a, b) { return b.createdAt - a.createdAt; });
-      var full = bool(c.query.full);
-      return { orders: list.map(full ? clone : orderSummary), total: list.length };
+      var full = bool(c.query.full), idx = fakeIndex(c.db);
+      return { orders: list.map(function (o) { var x = full ? clone(o) : orderSummary(o); x.suspect = suspectOf(idx, o); return x; }), total: list.length };
     }, { readonly: true });
     route("GET", "/api/orders/:id", "orders", function (c) {
       var o = c.db.orders.filter(function (x) { return x.id === c.params.id || x.number === String(c.params.id).toUpperCase(); })[0];
       if (!o) fail(404, "Order not found.");
-      return { order: o, acoreOn: acoreSettings(c.db).enabled };
+      return { order: o, acoreOn: acoreSettings(c.db).enabled, suspect: suspectOf(fakeIndex(c.db), o), deviceBlocked: deviceBlocked(c.db, o.device) };
     }, { readonly: true });
     route("DELETE", "/api/orders/:id", "orders", function (c) {
       if (!canTrashOrders(c.auth)) fail(403, "You don't have permission to delete orders. Ask the store owner.");
@@ -1900,6 +1972,17 @@
       }
       if (b.tracking !== undefined && str(b.tracking, 120) !== (o.tracking || "")) { o.tracking = str(b.tracking, 120); changes.push("Tracking: " + (o.tracking || "removed")); }
       if (b.paymentRef !== undefined) o.paymentRef = str(b.paymentRef, 120);
+      // "Mark as fake order" (only with Cancel): this device can't order again, and look-alike orders get a warning
+      if (b.fake === true && o.status === "cancelled" && !o.fake) {
+        o.fake = true;
+        var blockedNow = !!o.device && !deviceBlocked(db, o.device);
+        if (blockedNow) db.blocked.unshift({ device: o.device, at: now(), order: o.number, name: o.customer.name, phone: o.customer.phone, by: c.auth ? c.auth.name : "" });
+        changes.push("Marked as fake order" + (blockedNow ? " · device blocked" : o.device ? " · device was already blocked" : " · no device ID saved, so only the name and address warning applies"));
+      } else if (b.fake === false && o.fake) {
+        o.fake = false;
+        db.blocked = (db.blocked || []).filter(function (x) { return x.order !== o.number; });
+        changes.push("Not a fake order · device unblocked");
+      }
       var note = str(b.note, 500);
       if (!changes.length && !note) return { order: o };
       if (b.status) statusEmail(db, o);
@@ -2080,6 +2163,7 @@
         o.returns.forEach(function (r) { if (!o.restocked) moveStock(db, r, -r.qty); });
         o.returns = []; o.returnedValue = 0;
       }
+      metaPurchase(c, o);
       return true;
     }
 
@@ -2310,6 +2394,7 @@
       if (paid && o.status === "pending") o.status = "confirmed";
       if (!paid && o.status === "pending") { o.status = "cancelled"; if (!o.restocked) restock(c.db, o); }
       o.history.push({ at: now(), status: o.status, note: paid ? "Paid online · " + o.paymentRef : "Online payment " + str(c.body.status, 20), public: paid ? "Payment received" : "Payment didn't go through", by: str(c.body.by, 30) || "SSLCOMMERZ" });
+      if (paid) metaPurchase(c, o);
       emit(c.db, "order.updated", o);
       acoreSync(c, o);
       return { order: o };
@@ -2467,10 +2552,15 @@
     }
     function purgeTrash(db) {
       var t = now(), keep = [];
-      (db.trash || []).forEach(function (x) { if (x.expiresAt > t) keep.push(x); else if (x.kind === "media" && host.deleteMedia) host.deleteMedia(x.item.url, true); });
+      (db.trash || []).forEach(function (x) { if (x.expiresAt > t) keep.push(x); else { forget(db, x); if (x.kind === "media" && host.deleteMedia) host.deleteMedia(x.item.url, true); } });
       var changed = keep.length !== (db.trash || []).length;
       db.trash = keep;
       return changed;
+    }
+    // Orders deleted for good are remembered by id, so "Recover lost orders" never brings them back
+    function forget(db, x) {
+      if (x.kind !== "order" || !x.item || !x.item.id) return;
+      db.goneOrders = (db.goneOrders || []).concat(x.item.id).slice(-5000);
     }
     function trashAllowed(c, x) { return x.kind === "order" ? canTrashOrders(c.auth) : canSee(c.auth, TRASH_AREA[x.kind]); }
     function trashItem(c) {
@@ -2513,14 +2603,65 @@
     route("DELETE", "/api/trash/:id", "*", function (c) {
       var x = trashItem(c);
       if (x.kind === "media" && host.deleteMedia) host.deleteMedia(x.item.url, true);
+      forget(c.db, x);
       c.db.trash = c.db.trash.filter(function (t) { return t !== x; });
       return { ok: true };
     });
     route("DELETE", "/api/trash", "*", function (c) {
       var mine = (c.db.trash || []).filter(function (x) { return trashAllowed(c, x); });
-      mine.forEach(function (x) { if (x.kind === "media" && host.deleteMedia) host.deleteMedia(x.item.url, true); });
+      mine.forEach(function (x) { forget(c.db, x); if (x.kind === "media" && host.deleteMedia) host.deleteMedia(x.item.url, true); });
       c.db.trash = (c.db.trash || []).filter(function (x) { return mine.indexOf(x) < 0; });
       return { ok: true, removed: mine.length };
+    });
+
+    // --- Recover lost orders ----------------------------------------------------------------------------
+    // The live server keeps a daily copy of the database and a log of every order change. Orders found
+    // there that are no longer in the store (and weren't deleted on purpose) can be put back by the owner.
+    function lostOrders(c) {
+      needOwner(c, "recover lost orders");
+      if (!host.orderSources) fail(400, "Lost orders can only be recovered on the live server.");
+      var skip = {};
+      c.db.orders.forEach(function (o) { skip[o.id] = true; });
+      (c.db.trash || []).forEach(function (t) { if (t.kind === "order" && t.item) skip[t.item.id] = true; });
+      (c.db.goneOrders || []).forEach(function (id) { skip[id] = true; });
+      var found = {};
+      host.orderSources().forEach(function (src) {
+        (src.orders || []).forEach(function (o) {
+          if (!o || typeof o !== "object" || !/^ord_/.test(String(o.id)) || skip[o.id] || !Array.isArray(o.items) || !o.customer) return;
+          var had = found[o.id];
+          if (!had || int(o.updatedAt) >= int(had.order.updatedAt)) found[o.id] = { order: o, from: src.name };
+        });
+      });
+      return Object.keys(found).map(function (k) { return found[k]; }).sort(function (a, b) { return int(a.order.createdAt) - int(b.order.createdAt); });
+    }
+    route("GET", "/api/orders-recovery", "orders", function (c) {
+      var list = lostOrders(c), taken = {};
+      c.db.orders.forEach(function (o) { taken[o.number] = true; });
+      return { orders: list.map(function (x) {
+        var o = x.order;
+        return { id: o.id, number: o.number, createdAt: o.createdAt, status: o.status, total: o.total, name: o.customer.name, phone: o.customer.phone,
+          from: x.from, numberTaken: !!taken[o.number] };
+      }) };
+    }, { readonly: true });
+    route("POST", "/api/orders-recovery", "orders", function (c) {
+      var db = c.db, list = lostOrders(c), want = Array.isArray(c.body.ids) ? c.body.ids : null, takeStock = c.body.stock !== false;
+      var taken = {}, top = int(db.counters.order, 1000), out = [];
+      db.orders.concat(list.map(function (x) { return x.order; })).forEach(function (o) { var n = parseInt(String(o.number).replace(/\D/g, ""), 10); if (n > top) top = n; });
+      db.orders.forEach(function (o) { taken[o.number] = true; });
+      list.forEach(function (x) {
+        var o = clone(x.order);
+        if (want && want.indexOf(o.id) < 0) return;
+        // Two app copies can hand out the same order number: the recovered order gets a new one and keeps the old
+        if (taken[o.number]) { o.formerNumber = o.number; o.number = "RV" + (++top); }
+        taken[o.number] = true;
+        o.recoveredAt = now(); o.recoveredFrom = x.from;
+        if (takeStock && !o.restocked) o.items.forEach(function (it) { moveStock(db, it, -(it.qty - returnedQty(o, it))); });
+        db.orders.push(o);
+        if (o.customer && o.customer.phone) upsertCustomer(db, o.customer);
+        out.push({ id: o.id, number: o.number, formerNumber: o.formerNumber || "" });
+      });
+      db.counters.order = Math.max(int(db.counters.order, 1000), top);
+      return { ok: true, recovered: out };
     });
 
     route("GET", "/api/settings", "settings", function (c) {
@@ -2671,6 +2812,7 @@
         if (bc.gaSecret) code.gaSecret = String(bc.gaSecret).trim().slice(0, 200);
         if (bc.gaSecretClear) code.gaSecret = "";
         if (bc.capiTest !== undefined) code.capiTest = str(bc.capiTest, 30);
+        if (bc.purchaseWhen !== undefined) code.purchaseWhen = bc.purchaseWhen === "placed" ? "placed" : "confirmed";
         // Meta catalog: product changes are pushed to it the moment they're saved
         if (bc.catalogId !== undefined) { code.catalogId = String(bc.catalogId || "").trim(); if (code.catalogId && !/^\d{6,25}$/.test(code.catalogId)) fail(400, "The catalog ID is a number. Commerce Manager › Settings › Catalog details."); }
         if (bc.catalogToken) code.catalogToken = String(bc.catalogToken).trim().slice(0, 600);
@@ -2922,7 +3064,7 @@
   // ---------------------------------------------------------------------------
   function freshDb(seed) {
     var db = clone(seed);
-    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers"].forEach(function (k) { if (!db[k]) db[k] = []; });
+    ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
     db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26"];
@@ -2935,6 +3077,7 @@
     var done = db.upgrades = db.upgrades || [], changed = false;
     if (!db.franchise) db.franchise = [];
     if (!db.carts) db.carts = [];
+    if (!db.blocked) db.blocked = [];
     if (!db.emailLog) db.emailLog = [];
     if (!db.subscribers) db.subscribers = [];
     if (!db.trash) db.trash = [];
