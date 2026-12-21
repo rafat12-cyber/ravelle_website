@@ -458,8 +458,8 @@
   // Pathao column: the parcel's live status, or a one-click Send button
   // Pathao order (consignment) ID in its own column, next to Send to Pathao / status
   function pathaoIdCell(o) {
-    const id = o.pathao && o.pathao.consignmentId;
-    return `<td class="nowrap">${id ? `<span class="mono">${esc(id)}</span> <button class="peek" type="button" data-copyid="${esc(id)}" title="Copy Pathao ID" aria-label="Copy Pathao ID ${esc(id)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>` : `<span class="muted">—</span>`}</td>`;
+    const id = (o.steadfast && o.steadfast.consignmentId) || (o.pathao && o.pathao.consignmentId);
+    return `<td class="nowrap">${id ? `<span class="mono">${esc(id)}</span> <button class="peek" type="button" data-copyid="${esc(id)}" title="Copy consignment ID" aria-label="Copy consignment ID ${esc(id)}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>` : `<span class="muted">—</span>`}</td>`;
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("[data-copyid]");
@@ -468,20 +468,20 @@
     try { navigator.clipboard.writeText(b.dataset.copyid); toast("Copied " + b.dataset.copyid); } catch (_) { toast(b.dataset.copyid); }
   }, true);
   function pathaoCell(o) {
-    const pt = o.pathao;
+    const pt = o.steadfast || o.pathao;
     if (pt) return `<td class="pt-cell"><span class="pill pill--pt${/deliver/.test(pt.status) && !/fail/.test(pt.status) ? " pill--pt-ok" : /return|fail|cancel/.test(pt.status) ? " pill--pt-bad" : ""}">${esc(String(pt.status || "sent").replace(/_/g, " "))}</span>${o.trackingUrl ? `<br><a class="small" href="${esc(o.trackingUrl)}" target="_blank" rel="noopener" data-stop>Track</a>` : ""}</td>`;
     if (o.status === "cancelled" || o.status === "returned" || o.status === "delivered") return `<td class="pt-cell"><span class="muted">—</span></td>`;
-    return `<td class="pt-cell"><button class="btn btn--ghost btn--sm" type="button" data-pathao="${esc(o.id)}">Send to Pathao</button></td>`;
+    return `<td class="pt-cell"><button class="btn btn--ghost btn--sm" type="button" data-sf="${esc(o.id)}">Send to Steadfast</button></td>`;
   }
   // Hold and cancel straight from the list; not once the courier has the parcel
-  const withCourier = (o) => !!((o.pathao && o.pathao.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].indexOf(o.status) > -1);
+  const withCourier = (o) => !!((o.pathao && o.pathao.consignmentId) || (o.steadfast && o.steadfast.consignmentId) || ["shipped", "delivered", "partial_return", "returned"].indexOf(o.status) > -1);
   const canDo = (o, s) => !withCourier(o) && (s === "hold" ? ["pending", "confirmed", "processing"].indexOf(o.status) > -1 : s === "cancelled" ? ["pending", "confirmed", "processing", "hold"].indexOf(o.status) > -1 : s === "confirmed" ? ["pending", "hold"].indexOf(o.status) > -1 : false);
   function rowActions(o) {
     return [["confirmed", "Confirm"], ["hold", "Hold"], ["cancelled", "Cancel"]].filter((a) => canDo(o, a[0])).map((a) => `<button class="btn btn--ghost btn--sm" type="button" data-act="${a[0]}" data-num="${esc(o.number)}">${a[1]}</button>`).join("").replace(/^(.+)$/, '<div class="row-acts">$1</div>') || `<span class="muted">—</span>`;
   }
   function ordersTable(list, courier) {
     if (!list.length) return `<p class="empty">No orders yet.</p>`;
-    return `<div class="table-wrap"><table class="t${courier ? " t--tight" : ""}"><thead><tr>${courier ? `<th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th>` : ""}<th>Order</th><th>Date</th><th>Customer</th><th>Status</th><th>Payment</th>${courier ? "<th>Pathao</th><th>Pathao ID</th>" : ""}<th class="right">Items</th><th class="right">Total</th>${courier ? `<th class="right">Actions</th>` : ""}</tr></thead><tbody>${list.map((o) => `
+    return `<div class="table-wrap"><table class="t${courier ? " t--tight" : ""}"><thead><tr>${courier ? `<th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th>` : ""}<th>Order</th><th>Date</th><th>Customer</th><th>Status</th><th>Payment</th>${courier ? "<th>Courier</th><th>Consignment</th>" : ""}<th class="right">Items</th><th class="right">Total</th>${courier ? `<th class="right">Actions</th>` : ""}</tr></thead><tbody>${list.map((o) => `
       <tr class="is-link" data-href="#/orders/${esc(o.number)}">${courier ? `<td data-stop><input type="checkbox" data-sel="${esc(o.number)}" aria-label="Select ${esc(o.number)}"></td>` : ""}<td class="nowrap"><b>${esc(o.number)}</b> <button class="peek" type="button" data-peek="${esc(o.number)}" title="Quick view" aria-label="Quick view ${esc(o.number)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button></td><td class="nowrap">${dateTime(o.createdAt)}</td><td>${esc(o.customer.name)} ${o.fake ? `<span class="pill pill--cancelled">Fake</span>` : suspectNote(o.suspect)}<br><small class="muted">${esc(o.customer.phone)}</small></td>
       <td>${pill(o.status)}</td><td>${pill(o.paymentStatus)}<br><small class="muted">${esc(PAY_LABEL[o.paymentMethod] || o.paymentMethod)}</small></td>${courier ? pathaoCell(o) + pathaoIdCell(o) : ""}<td class="right num">${o.itemCount}</td><td class="right num"><b>${taka(o.total)}</b></td>${courier ? `<td class="right">${rowActions(o)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   }
@@ -533,7 +533,7 @@
       <div class="flex">${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<button class="btn btn--ghost" id="ordRecover">Recover lost orders</button>` : ""}<button class="btn btn--ghost" id="ordCsv">Export CSV</button></div></div>
       <div class="tabs" id="ordTabs"></div>
       <div class="toolbar"><div class="flex ord-act"><select class="input" id="ordAct" aria-label="Action for ticked orders"><option value="">Action…</option>
-          <option value="confirmed">Confirm</option><option value="hold">Hold</option><option value="cancelled">Cancel</option><option value="pathao">Send to Pathao</option>
+          <option value="confirmed">Confirm</option><option value="hold">Hold</option><option value="cancelled">Cancel</option><option value="steadfast">Send to Steadfast</option>
           <option value="courier">Courier invoice</option><option value="order">Order invoice</option>${me.orderTrash ? `<option value="trash">Move to trash</option>` : ""}</select>
           <button class="btn btn--dark" type="button" id="ordApply">Apply</button><small class="muted" id="ordSelN">Tick orders first</small></div>
         <div class="ord-search"><input class="input" id="ordQ" placeholder="Search order, name or phone" value="${esc(state.q)}"></div>
@@ -611,6 +611,7 @@
       $("#ordAct").value = "";
       if (act === "order" || act === "courier") return go("invoices?type=" + act + "&orders=" + sel.map((o) => o.number).join(","));
       if (act === "pathao") return bulkPathao(sel);
+      if (act === "steadfast") return bulkSteadfast(sel);
       if (act === "trash") return bulkTrash(sel);
       listStatus(sel, act);
     };
@@ -624,6 +625,19 @@
       for (const o of ok) { try { if (await pathaoQuickSend(o)) done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
       busy(btn, false); picked.clear();
       toast(done + " sent to Pathao" + (bad.length ? ". Not sent: " + bad.join("; ") : ""), !!bad.length);
+      load();
+    };
+    // Several orders to Steadfast at once: each one collects its due amount (nothing when paid online)
+    const bulkSteadfast = async (sel) => {
+      const ok = sel.filter((o) => !(o.steadfast && o.steadfast.consignmentId) && ["cancelled", "returned", "delivered", "partial_return", "shipped"].indexOf(o.status) < 0);
+      const skip = sel.length - ok.length;
+      if (!ok.length) return toast("These orders are already with Steadfast, or closed.", true);
+      if (!(await confirmBox("Send " + (ok.length === 1 ? ok[0].number : ok.length + " orders") + " to Steadfast?", "Each parcel collects the order's due amount in cash (nothing for orders paid online)." + (skip ? " " + skip + " ticked order" + (skip > 1 ? "s are" : " is") + " already with the courier or closed, and will be skipped." : ""), "Send"))) return;
+      const btn = $("#ordApply"); busy(btn, true);
+      let done = 0; const bad = [];
+      for (const o of ok) { try { await api("POST", "/api/orders/" + o.id + "/steadfast", {}); done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
+      busy(btn, false); picked.clear();
+      toast(done + " sent to Steadfast" + (bad.length ? ". Not sent: " + bad.join("; ") : ""), !!bad.length);
       load();
     };
     const bulkTrash = async (sel) => {
@@ -660,6 +674,14 @@
       const b = e.target.closest("[data-act]"); if (!b) return;
       e.preventDefault(); e.stopPropagation();
       listStatus(all.filter((o) => o.number === b.dataset.num), b.dataset.act);
+    }, true);
+    // One click: Send to Steadfast opens the short form (cash to collect, note)
+    $("#ordList").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-sf]");
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      const o = all.filter((x) => x.id === b.dataset.sf)[0];
+      if (o) steadfastSendDialog(Object.assign({ total: o.total, note: "" }, o), false, load);
     }, true);
     // One click: Send to Pathao guesses the city and zone from the address; if it can't, the full form opens
     $("#ordList").addEventListener("click", async (e) => {
@@ -760,6 +782,16 @@
             ${o.shippingZone ? `<dt>Area</dt><dd>${esc(o.shippingZone.name)} · ${esc(o.shippingZone.days)}</dd>` : ""}</dl>
             ${o.customerId && can("customers") ? `<a class="btn btn--ghost btn--sm" href="#/customers/${esc(o.customerId)}">Customer profile</a>` : ""}</div>
           ${(() => {
+            const sf = o.steadfast || {};
+            return `<div class="card"><h2 class="h2">Steadfast courier</h2>${sf.consignmentId ? `<dl class="kv"><dt>Consignment</dt><dd class="mono">${esc(sf.consignmentId)}</dd>
+              ${sf.trackingCode ? `<dt>Tracking code</dt><dd class="mono">${esc(sf.trackingCode)}</dd>` : ""}
+              <dt>Steadfast status</dt><dd>${esc(String(sf.status || "sent").replace(/_/g, " "))}</dd>${sf.fee ? `<dt>Delivery charge</dt><dd>${taka(sf.fee)}</dd>` : ""}
+              <dt>Collect</dt><dd>${taka(sf.amount || 0)}</dd>${o.collected != null ? `<dt>Collected</dt><dd>${taka(o.collected)}</dd>` : ""}<dt>Sent</dt><dd>${dateTime(sf.sentAt)}</dd>
+              ${o.courier && o.courier.trackingUrl && o.courier.name === "Steadfast" ? `<dt>Tracking</dt><dd><a href="${esc(o.courier.trackingUrl)}" target="_blank" rel="noopener">Open Steadfast tracking</a></dd>` : ""}</dl>
+              <div class="flex"><button class="btn btn--ghost btn--sm" type="button" id="sfRefresh">Refresh from Steadfast</button><button class="btn btn--ghost btn--sm" type="button" id="sfSendBtn" data-again="1">Send again</button></div>`
+              : `<p class="muted small" style="margin:0 0 10px">Make a Steadfast parcel for this order. Its tracking, delivery and cash update here by themselves.</p><button class="btn btn--dark btn--sm" type="button" id="sfSendBtn">Send to Steadfast</button>`}</div>`;
+          })()}
+          ${!(o.pathao && o.pathao.consignmentId) ? "" : (() => {
             const pt = o.pathao || {};
             return `<div class="card"><h2 class="h2">Pathao courier</h2>${pt.consignmentId ? `<dl class="kv"><dt>Consignment</dt><dd class="mono">${esc(pt.consignmentId)}</dd>
               <dt>Pathao status</dt><dd>${esc(String(pt.status || "sent").replace(/_/g, " "))}</dd>${pt.fee ? `<dt>Delivery fee</dt><dd>${taka(pt.fee)}</dd>` : ""}
@@ -785,7 +817,12 @@
           ${o.note ? `<div class="card"><h2 class="h2">Customer note</h2><p style="margin:0">${esc(o.note)}</p></div>` : ""}
         </div>
       </div>`;
-    $("#pathaoSend").onclick = (e) => pathaoSendDialog(o, !!e.target.dataset.again, () => viewOrder(id));
+    if ($("#pathaoSend")) $("#pathaoSend").onclick = (e) => pathaoSendDialog(o, !!e.target.dataset.again, () => viewOrder(id));
+    if ($("#sfSendBtn")) $("#sfSendBtn").onclick = (e) => steadfastSendDialog(o, !!e.target.dataset.again, () => viewOrder(id));
+    if ($("#sfRefresh")) $("#sfRefresh").onclick = async (e) => {
+      busy(e.target, true);
+      try { const r = await api("POST", "/api/orders/" + o.id + "/steadfast-status"); toast("Steadfast: " + String(r.status || "updated").replace(/_/g, " ")); viewOrder(id); } catch (err) { busy(e.target, false); fail(err); }
+    };
     if ($("#pathaoRefresh")) $("#pathaoRefresh").onclick = async (e) => {
       busy(e.target, true);
       try { const r = await api("POST", "/api/orders/" + o.id + "/pathao-status"); toast("Pathao: " + String(r.status || "updated").replace(/_/g, " ")); viewOrder(id); } catch (err) { busy(e.target, false); fail(err); }
@@ -971,12 +1008,12 @@
   }
   // Courier invoice: the parcel slip that goes on the package. Who to deliver to, cash to collect, what is inside; no item prices
   function courierInvoiceHtml(o, st) {
-    const due = o.paymentStatus === "paid" ? 0 : Math.round(o.pathao && o.pathao.amount != null ? o.pathao.amount : o.total);
+    const due = o.paymentStatus === "paid" ? 0 : Math.round(o.steadfast && o.steadfast.amount != null ? o.steadfast.amount : o.pathao && o.pathao.amount != null ? o.pathao.amount : o.total);
     const cid = (o.pathao && o.pathao.consignmentId) || (o.courier && o.courier.consignmentId) || "";
     const qty = o.items.reduce((n, it) => n + it.qty, 0);
     return `<div class="slip inv-page">
-      <div class="slip__top"><img src="assets/img/logo.webp" alt="Ravelle"><div class="right"><b>${cid ? "Pathao" : "Courier"}</b><br><small>${date(o.createdAt)}</small></div></div>
-      <div class="slip__codes"><div><small>Order</small><b class="mono">${esc(o.number)}</b>${barcode(o.number, 46)}</div>${cid ? `<div class="slip__pt"><div><small>Pathao ID</small><b class="mono">${esc(cid)}</b>${barcode(cid, 40)}</div>${qr(cid, 86)}</div>` : ""}</div>
+      <div class="slip__top"><img src="assets/img/logo.webp" alt="Ravelle"><div class="right"><b>${esc(cid && o.courier && o.courier.name ? o.courier.name : cid ? "Pathao" : "Courier")}</b><br><small>${date(o.createdAt)}</small></div></div>
+      <div class="slip__codes"><div><small>Order</small><b class="mono">${esc(o.number)}</b>${barcode(o.number, 46)}</div>${cid ? `<div class="slip__pt"><div><small>Consignment</small><b class="mono">${esc(cid)}</b>${barcode(cid, 40)}</div>${qr(cid, 86)}</div>` : ""}</div>
       <div class="slip__to"><small>Deliver to</small><b class="slip__name">${esc(o.customer.name)}</b><b class="slip__phone">${esc(o.customer.phone)}</b>
         <p>${esc(o.customer.address)}${o.customer.area ? ", " + esc(o.customer.area) : ""}${o.customer.city ? ", " + esc(o.customer.city) : ""}</p>${o.shippingZone ? `<small>Delivery: ${esc(o.shippingZone.name)}</small>` : ""}</div>
       <div class="slip__cod"><span>${due ? "Collect cash" : "Paid · collect nothing"}</span><b>${taka(due)}</b></div>
@@ -2733,7 +2770,7 @@
   // Each area is one module (or a few related ones) in the menu on the left
   const AREA = { dashboard: "Dashboard & Analytics", orders: "Orders & Abandoned carts", customers: "Customers & Subscribers", products: "Products & Stock", catalog: "Categories & Variations",
     coupons: "Coupons", content: "Pages, Menus & Media library", chat: "Live chat", messages: "Messages", franchise: "Franchise requests", users: "Users",
-    settings: "Settings, Header & footer, Pixel & Analytics, Email & reminders, Acore, Pathao", integrations: "API & webhooks" };
+    settings: "Settings, Header & footer, Pixel & Analytics, Email & reminders, Acore, Steadfast courier", integrations: "API & webhooks" };
   async function viewUsers() {
     setTitle("Users");
     const r = (await api("GET", "/api/users").catch(fail)) || { users: [], roles: {} };
@@ -3252,6 +3289,70 @@
     };
   }
 
+  // Steadfast courier: send orders as parcels; Steadfast's webhook keeps the order, tracking and cash up to date
+  // ---------------------------------------------------------------------------
+  async function viewSteadfast() {
+    setTitle("Steadfast courier");
+    let s;
+    try { s = (await api("GET", "/api/settings")).settings; } catch (err) { return fail(err); }
+    const a = s.steadfast || {}, demo = window.Ravelle.mode === "demo";
+    const hookUrl = a.webhookUrl || (location.origin + "/api/steadfast/webhook");
+    const last = (x, none) => x ? `<span style="color:${x.ok ? "var(--ok, #1e7d4f)" : "var(--danger)"}">${esc(x.message)}</span> <small class="muted">${dateTime(x.at)}</small>` : `<span class="muted">${none}</span>`;
+    view.innerHTML = `<div class="head"><div><h1 class="h1">Steadfast courier</h1><p class="muted">Send an order to Steadfast from Orders. Steadfast's updates (tracking steps, delivered, partly delivered, cancelled) change the order here by themselves, customers see them on Track order, and the cash and payouts show in Analytics › Courier payments.</p></div></div>
+      <form class="stack" id="sfSet">
+        <div class="card"><h2 class="h2">API keys</h2><p class="muted small" style="margin:0 0 6px">Steadfast panel › API. Only the store owner can change these. Steadfast has no test mode: every parcel sent is a real parcel.</p>
+          <label class="check"><input type="checkbox" name="enabled" ${a.enabled ? "checked" : ""}> Use Steadfast for orders</label>
+          <div class="row row--2"><label class="field"><span>API key</span><input class="input" type="password" name="apiKey" autocomplete="off" placeholder="${a.apiKeySet ? "Saved. Paste a new one to replace it." : ""}"></label>
+          <label class="field"><span>Secret key</span><input class="input" type="password" name="secretKey" autocomplete="off" placeholder="${a.secretKeySet ? "Saved. Paste a new one to replace it." : ""}"></label></div>
+          <div class="flex"><button class="btn btn--ghost btn--sm" type="button" id="sfTest">Check connection</button><span class="small muted" id="sfMsg">Save first, then check.</span></div>
+          ${demo ? `<p class="small" style="margin:0;color:var(--warn)">This demo has no server, so it can't talk to Steadfast. This page works on the live store.</p>` : ""}</div>
+        <div class="card"><h2 class="h2">Paste these into Steadfast</h2><p class="muted small" style="margin:0">Steadfast panel › API › Webhook. Works once this store is live on its own web address.</p>
+          <div class="row row--2"><label class="field"><span>Callback URL</span><input class="input" readonly value="${esc(hookUrl)}" data-copy></label>
+          <label class="field"><span>Auth token (Bearer)</span><input class="input" name="webhookToken" autocomplete="off" value="${esc(a.webhookToken || "")}" placeholder="Save once to make one"><small>The same token as in Steadfast. Paste yours here, or copy this one into Steadfast.</small></label></div>
+          <div class="flex"><button class="btn btn--ghost btn--sm" type="button" id="sfNewToken">Make a new token</button><small class="muted">A new one stops the old one working, so update Steadfast too.</small></div></div>
+        <div class="card"><h2 class="h2">Status</h2><dl class="kv">
+          <dt>Last parcel sent</dt><dd>${last(a.lastSend, "Nothing sent since the server started.")}</dd>
+          <dt>Last update from Steadfast</dt><dd>${last(a.lastWebhook, "No updates received since the server started.")}</dd></dl></div>
+        <div class="sticky-save"><span class="small">Keys are kept on your server and never shown again.</span><button class="btn btn--dark" type="submit">Save</button></div>
+      </form>`;
+    $$("[data-copy]").forEach((el) => { el.onclick = () => { el.select(); try { navigator.clipboard.writeText(el.value); toast("Copied"); } catch (_) {} }; });
+    let renew = false;
+    $("#sfNewToken").onclick = (e) => { renew = true; e.target.textContent = "A new token is made when you save"; };
+    $("#sfTest").onclick = async (e) => {
+      busy(e.target, true); $("#sfMsg").textContent = "Checking…";
+      try { const r = await api("POST", "/api/steadfast/test"); $("#sfMsg").textContent = r.message || "Connected"; } catch (err) { $("#sfMsg").textContent = err.message || "Couldn't connect"; }
+      busy(e.target, false);
+    };
+    $("#sfSet").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target, out = { enabled: f.enabled.checked };
+      if (f.apiKey.value.trim()) out.apiKey = f.apiKey.value.trim();
+      if (f.secretKey.value.trim()) out.secretKey = f.secretKey.value.trim();
+      const wt = f.webhookToken.value.trim();
+      if (renew) out.newToken = true; else if (wt && wt !== a.webhookToken && wt !== "Only the owner can see this") out.webhookToken = wt;
+      try { await api("PUT", "/api/settings", { settings: { steadfast: out } }); toast("Steadfast settings saved"); viewSteadfast(); } catch (err) { fail(err); }
+    };
+  }
+  // Send one order to Steadfast: asks for the cash to collect and a note for the rider
+  function steadfastSendDialog(o, again, after) {
+    const due = o.paymentStatus === "paid" ? 0 : Math.round(o.total);
+    const body = modal(again ? "Send to Steadfast again" : "Send to Steadfast", `<form class="stack" id="sfSend">
+      <p class="muted small" style="margin:0">${esc(o.customer.name)} · ${esc(o.customer.phone)}<br>${esc([o.customer.address, o.customer.area, o.customer.city].filter(Boolean).join(", "))}</p>
+      <label class="field"><span>Cash to collect (৳)</span><input class="input" name="amount" type="number" min="0" step="1" value="${due}"></label>
+      <label class="field"><span>Note for the rider</span><input class="input" name="note" value="${esc(o.note || "")}" maxlength="200"></label>
+      ${again ? `<p class="small" style="margin:0;color:var(--danger)">This order already has a Steadfast parcel (${esc((o.steadfast || {}).consignmentId || "")}). Sending again makes a second parcel.</p>` : ""}
+      <div class="modal__foot"><button class="btn btn--ghost" type="button" data-modal-close>Cancel</button><button class="btn btn--dark" type="submit">Send parcel</button></div></form>`);
+    $("#sfSend", body).onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target, btn = $("button[type=submit]", f);
+      busy(btn, true);
+      try {
+        const r = await api("POST", "/api/orders/" + o.id + "/steadfast", { amount: f.amount.value, note: f.note.value, again: again || undefined });
+        closeModal(); toast(o.number + " sent to Steadfast · " + ((r.order && r.order.steadfast && r.order.steadfast.consignmentId) || "sent")); if (after) after();
+      } catch (err) { busy(btn, false); fail(err); }
+    };
+  }
+
   // Acore: website orders go to Acore; Acore sends status and courier updates back
   // ---------------------------------------------------------------------------
   async function viewAcore() {
@@ -3367,10 +3468,11 @@
         ${kpi("Returned", taka(d.money.returnedValue), `<span class="kpi__delta">${int(d.money.returnedOrders)} orders came back</span>`)}
         ${kpi("Discounts given", taka(d.money.discounts), `<span class="kpi__delta">On orders in this period</span>`)}
       </div>` : ""}
-      ${d.money && d.money.courier ? (() => { const c = d.money.courier; return `<div class="card" style="margin-top:12px" id="courierPay"><div class="card__head"><div><h2 class="h2">Courier payments</h2><p class="muted small">All time. Cash the courier collected on delivered orders, what it has paid you, and what it still holds.</p></div></div>
+      ${d.money && d.money.courier ? (() => { const c = d.money.courier; return `<div class="card" style="margin-top:12px" id="courierPay"><div class="card__head"><div><h2 class="h2">Courier payments</h2><p class="muted small">All time. Cash the courier collected on delivered orders, what it has paid you, and what it still holds. With Pathao connected, delivered and paid-out orders update here by themselves; record other courier payments below.</p></div></div>
+        ${c.steadfast ? `<div id="sfMoney" class="small muted" style="margin:0 0 10px">Reading your Steadfast balance and payouts…</div>` : ""}
         <div class="kpis">
           ${kpi("Collected on delivered orders", taka(c.collected), `<span class="kpi__delta">COD charge ${taka(c.charge)} (${d.money.codPct}%)</span>`)}
-          ${kpi("Withdrawn (paid to you)", taka(c.paidOut), `<span class="kpi__delta">${c.payouts.length} payment${c.payouts.length === 1 ? "" : "s"} from the courier</span>`)}
+          ${kpi("Withdrawn (paid to you)", taka(c.paidOut), `<span class="kpi__delta">${c.autoOrders ? `${taka(c.autoPaid)} from Pathao on ${int(c.autoOrders)} orders (automatic)${c.payouts.length ? ` + ${taka(c.manualPaid)} entered by hand` : ""}` : `${c.payouts.length} payment${c.payouts.length === 1 ? "" : "s"} from the courier`}</span>`)}
           ${kpi("Pending with courier", taka(c.due), `<span class="kpi__delta">Delivered, not paid to you yet</span>`)}
         </div>
         ${c.payouts.length ? `<div class="table-wrap" style="margin-top:12px"><table class="t"><thead><tr><th>Date</th><th>Courier</th><th>Note</th><th class="right">Amount</th><th></th></tr></thead><tbody>${c.payouts.map((x) => `<tr><td class="nowrap">${esc(new Date(x.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</td><td>${esc(x.courier)}</td><td>${esc(x.note || "")}</td><td class="right num">${taka(x.amount)}</td><td class="right"><button class="btn btn--ghost btn--sm" type="button" data-unpay="${esc(x.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
@@ -3438,6 +3540,14 @@
         ${card("Top customers", table(["Customer", "Orders", "Spent"], d.customers.top.map((c) => [`${esc(c.name)}<br><small class="muted">${esc(c.phone)}</small>`, c.orders, taka(c.revenue)])))}
       </div>
       <div style="margin-top:18px">${card("Coupons", table(["Code", "Orders", "Discount given", "Revenue"], d.coupons.map((c) => [`<b class="mono">${esc(c.code)}</b>`, c.orders, taka(c.discount), taka(c.revenue)])))}</div>`;
+    // Steadfast connected: its own numbers, live (balance = delivered cash it still holds for you, payouts = withdrawn)
+    if ($("#sfMoney")) api("GET", "/api/steadfast/money").then((m) => {
+      $("#sfMoney").outerHTML = `<div class="kpis" style="margin-bottom:12px">
+        ${kpi("Steadfast balance (pending with courier)", taka(m.balance), `<span class="kpi__delta">Live from Steadfast: delivered cash it still holds for you</span>`)}
+        ${kpi("Paid out by Steadfast", taka(m.paidOut), `<span class="kpi__delta">${(m.payouts || []).filter((x) => /paid/i.test(x.status)).length} payouts${m.error ? " · " + esc(m.error) : ""}</span>`)}
+        ${(m.payouts || []).filter((x) => !/paid/i.test(x.status)).length ? kpi("Payout on the way", taka((m.payouts || []).filter((x) => !/paid/i.test(x.status)).reduce((a, x) => a + x.amount, 0)), `<span class="kpi__delta">Ready, not paid yet</span>`) : ""}
+      </div>${(m.payouts || []).length ? `<div class="table-wrap" style="margin-bottom:12px"><table class="t"><thead><tr><th>Steadfast payout</th><th>Date</th><th>Method</th><th>Status</th><th class="right">Amount</th></tr></thead><tbody>${m.payouts.slice(0, 20).map((x) => `<tr><td class="mono">${esc(x.id)}</td><td class="nowrap">${x.date ? esc(new Date(x.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })) : ""}</td><td>${esc(x.method)}</td><td>${esc(x.status)}</td><td class="right num">${taka(x.amount)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+    }).catch((err) => { if ($("#sfMoney")) $("#sfMoney").textContent = "Steadfast: " + err.message; });
     const payForm = $("#payForm");
     if (payForm) {
       payForm.onsubmit = async (e) => {
@@ -3583,7 +3693,7 @@
     ["Catalog", [["products", "Products", "products"], ["stock", "Stock", "products"], ["bulk", "Bulk edit", "products"], ["categories", "Categories", "catalog"], ["variations", "Variations", "catalog"], ["sizecharts", "Size charts", "catalog"], ["labels", "Price tags", "products"]]],
     ["Website", [["pages", "Pages", "content"], ["menus", "Menus", "content"], ["layout", "Header & footer", "settings"], ["tracking", "Pixel & Analytics", "settings"], ["popup", "Popup banner", "content"], ["media", "Media library", "content"]]],
     ["Inbox", [["chat", "Live chat", "chat"], ["messages", "Messages", "messages"], ["franchise", "Franchise requests", "franchise"]]],
-    ["Admin", [["users", "Users", "users"], ["settings", "Settings", "settings"], ["payments", "Payments", "settings"], ["email", "Email & reminders", "settings"], ["integrations", "API & webhooks", "integrations"], ["acore", "Acore", "settings"], ["pathao", "Pathao", "settings"], ["trash", "Trash", "trash"]]]
+    ["Admin", [["users", "Users", "users"], ["settings", "Settings", "settings"], ["payments", "Payments", "settings"], ["email", "Email & reminders", "settings"], ["integrations", "API & webhooks", "integrations"], ["acore", "Acore", "settings"], ["steadfast", "Steadfast courier", "settings"], ["trash", "Trash", "trash"]]]
   ];
   const counts = { orders: 0, chat: 0, messages: 0, franchise: 0, carts: 0 };
   function drawSide() {
@@ -3632,7 +3742,7 @@
     [/^categories$/, viewCategories, "catalog"], [/^variations$/, viewVariations, "catalog"], [/^sizecharts$/, viewSizeCharts, "catalog"], [/^sizecharts\/([^/]+)$/, viewSizeChart, "catalog"],
     [/^pages$/, viewPages, "content"], [/^pages\/([^/]+)$/, viewPageEditor, "content"], [/^menus$/, viewMenus, "content"], [/^media$/, viewMedia, "content"], [/^trash$/, viewTrash, "trash"],
     [/^chat$/, viewChat, "chat"], [/^chat\/([^/]+)$/, viewChat, "chat"], [/^messages$/, viewMessages, "messages"],
-    [/^users$/, viewUsers, "users"], [/^settings$/, viewSettings, "settings"], [/^labels$/, viewLabels, "products"], [/^payments$/, viewPayments, "settings"], [/^integrations$/, viewIntegrations, "integrations"], [/^acore$/, viewAcore, "settings"], [/^pathao$/, viewPathao, "settings"],
+    [/^users$/, viewUsers, "users"], [/^settings$/, viewSettings, "settings"], [/^labels$/, viewLabels, "products"], [/^payments$/, viewPayments, "settings"], [/^integrations$/, viewIntegrations, "integrations"], [/^acore$/, viewAcore, "settings"], [/^pathao$/, viewPathao, "settings"], [/^steadfast$/, viewSteadfast, "settings"],
     [/^account$/, viewAccount, null]
   ];
   let leaveGuard = null, cleanup = null, lastHash = location.href;
