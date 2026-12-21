@@ -1010,12 +1010,21 @@ function siteBase(req) {
 // The store page, with this page's title, description, link-preview tags and structured data (server/seo.js),
 // and the tracking code from Admin > Header & footer placed in <head> and before </body>
 function serveIndex(req, res, p, search) {
+  try { refreshDb(); } catch (e) {}
   var page = Seo.resolve(db, siteBase(req), p || "/");
   if (page.redirect) { res.writeHead(301, { Location: page.redirect + (search || "") }); return res.end(); }
   fs.readFile(path.join(ROOT, "index.html"), "utf8", function (err, html) {
     if (err) return text(res, 500, "Could not read the page.");
     var head = Core.headCode(db.settings), end = Core.siteCode(db.settings).bodyEnd;
-    html = Seo.announce(Seo.render(versioned(html), page), db.settings).replace("</head>", '<meta name="rv-code" content="server">\n' + head + "\n</head>")
+    // The storefront data goes into the page itself, so the browser can draw the store without a second
+    // trip to /api/store (and the server mark lets it skip the /api/health check)
+    var boot = "";
+    try {
+      var sd = core.handle({ method: "GET", path: "/api/store", query: {}, headers: {} }, db);
+      if (sd.status === 200) boot = '<script type="application/json" id="rvStore">' + JSON.stringify(sd.body).replace(/</g, "\\u003c") + "</script>\n";
+    } catch (e) {}
+    html = Seo.announce(Seo.render(Seo.heroFirst(versioned(html), db), page), db.settings).replace("</head>", '<meta name="rv-code" content="server">\n' + head + "\n</head>")
+      .replace(/(<script src="assets\/js\/client\.js)/, function (m) { return boot + m; })
       .replace(/<\/body>(?![\s\S]*<\/body>)/, end + "\n</body>");
     send(req, res, page.status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "X-Frame-Options": "SAMEORIGIN" }, html);
   });

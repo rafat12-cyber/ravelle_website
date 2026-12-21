@@ -1,5 +1,6 @@
 // Starting data for a new store: settings, categories, variations, the 41
-// products from the October 2026 shoot, 17 winter jackets and sweatshirts, page content and menus.
+// products from the October 2026 shoot, 17 winter jackets and sweatshirts,
+// 9 oversized hoodies, page content and menus.
 // The server copies this into data/db.json on first run; the demo copies it
 // into the browser. Edit the live data from the admin panel, not here.
 (function (root, factory) {
@@ -17,14 +18,15 @@
   // ---------------------------------------------------------------------------
   var CATS = [
     ["men", "Men", null, 1, "assets/img/home/h-look-3.webp", "Oversized tees, shirts and trousers."],
-    ["t-shirt", "T-shirt", "men", 1, "assets/img/home/h-hero.webp", "Heavyweight oversized tees."],
-    ["polo", "Polo", "men", 2, "", ""],
-    ["half-shirt", "Half shirt", "men", 3, "", ""],
-    ["full-shirt", "Full shirt", "men", 4, "", ""],
-    ["trouser", "Trouser", "men", 5, "", ""],
-    ["denim-pant", "Denim pant", "men", 6, "", ""],
-    ["jacket", "Jacket", "men", 7, "", "Suede leather and old money check jackets."],
-    ["sweat-shirt", "Sweat shirt", "men", 8, "", "Half-zip sweatshirts, warm and easy to wear."],
+    ["t-shirt", "T-shirt", "men", 4, "assets/img/home/h-hero.webp", "Heavyweight oversized tees."],
+    ["polo", "Polo", "men", 5, "", ""],
+    ["half-shirt", "Half shirt", "men", 6, "", ""],
+    ["full-shirt", "Full shirt", "men", 7, "", ""],
+    ["trouser", "Trouser", "men", 8, "", ""],
+    ["denim-pant", "Denim pant", "men", 9, "", ""],
+    ["jacket", "Jacket", "men", 1, "", "Suede leather and old money check jackets."],
+    ["sweat-shirt", "Sweat shirt", "men", 2, "", "Crew neck and half-zip sweatshirts, warm and easy to wear."],
+    ["hoodie", "Hoodie", "men", 3, "", "Oversized hoodies in one-side brushed fabric."],
     ["women", "Women", null, 2, "assets/img/c-blue.webp", "The women's line is on its way."],
     ["the-house", "The House", null, 3, "assets/img/home/h-collage-b.webp", "Five collections from Ravelle, each with its own mood."],
     ["nior-division", "Nior Division", "the-house", 1, "assets/img/home/h-house-1.webp", "Dark washes for the after hours."],
@@ -35,16 +37,32 @@
   ];
   // A short paragraph under each category's products, written for search engines (Admin › Categories)
   var SEO_TEXT = {
-    "men": "Oversized T-shirts, boxy shirts and baggy trousers for men, designed in Dhaka. Cash on delivery all over Bangladesh and exchange within 7 days.",
+    "men": "Oversized hoodies, sweatshirts, jackets, T-shirts, boxy shirts and baggy trousers for men, designed in Dhaka. Cash on delivery all over Bangladesh and exchange within 7 days.",
     "t-shirt": "Ravelle oversized T-shirts are cut heavy, with a dropped shoulder and a boxy, relaxed fit. Choose printed graphic tees or acid-washed tees, made in Bangladesh and delivered across the country with cash on delivery.",
+    "polo": "Oversized polo shirts for men with a relaxed collar and a boxy fit. Cash on delivery all over Bangladesh.",
     "half-shirt": "Boxy fitted half-sleeve shirts with a straight hem and a relaxed shoulder. Wear one open over a tee or buttoned up on its own.",
-    "trouser": "Baggy trousers with a wide, straight leg and an easy waist. They sit right with an oversized tee or a boxy shirt."
+    "full-shirt": "Full-sleeve shirts for men with a relaxed, boxy fit, made to wear open over a tee or buttoned up. Cash on delivery all over Bangladesh.",
+    "trouser": "Baggy trousers with a wide, straight leg and an easy waist. They sit right with an oversized tee, a hoodie or a sweatshirt. Cash on delivery all over Bangladesh.",
+    "denim-pant": "Baggy denim pants for men with a wide, straight leg. Cash on delivery all over Bangladesh.",
+    "jacket": "Winter jackets for men in Bangladesh: suede leather jackets and old money check jackets with a full zip and a relaxed fit, made to layer over a tee or a hoodie. Cash on delivery all over Bangladesh and exchange within 7 days.",
+    "sweat-shirt": "Sweatshirts for men in Bangladesh: oversized crew neck sweatshirts with bold back prints and half-zip sweatshirts in solid colours, in soft fleece-back fabric for the cold months. Cash on delivery all over Bangladesh.",
+    "hoodie": "Oversized hoodies for men in Bangladesh, in one-side brushed fabric with a dropped shoulder and a roomy hood. Printed Knight Slayer, Fearless and RVCHL Dual Strike designs in solid and acid-washed colours. Cash on delivery all over Bangladesh and exchange within 7 days.",
+    "women": "Oversized clothing for women from Ravelle, coming soon. Cash on delivery all over Bangladesh."
   };
-  var SEO_TITLE = { "men": "Men's Oversized Clothing in Bangladesh", "t-shirt": "Oversized T-shirts in Bangladesh", "half-shirt": "Boxy Half Shirts in Bangladesh", "trouser": "Baggy Trousers in Bangladesh" };
+  var SEO_TITLE = {
+    "men": "Men's Oversized Clothing in Bangladesh", "t-shirt": "Oversized T-shirts in Bangladesh", "polo": "Oversized Polo Shirts for Men in Bangladesh",
+    "half-shirt": "Boxy Half Shirts in Bangladesh", "full-shirt": "Full Sleeve Shirts for Men in Bangladesh", "trouser": "Baggy Trousers in Bangladesh",
+    "denim-pant": "Baggy Denim Pants for Men in Bangladesh", "jacket": "Winter Jackets for Men in Bangladesh", "sweat-shirt": "Sweatshirts for Men in Bangladesh",
+    "hoodie": "Oversized Hoodies for Men in Bangladesh", "women": "Women's Oversized Clothing in Bangladesh"
+  };
   var categories = CATS.map(function (c) {
     return { id: "cat_" + c[0].replace(/-/g, "_"), slug: c[0], name: c[1], parentId: c[2] ? "cat_" + c[2].replace(/-/g, "_") : null,
       order: c[3], image: c[4], description: c[5], seoText: SEO_TEXT[c[0]] || "", seoTitle: SEO_TITLE[c[0]] || "", createdAt: T0 };
   });
+  // Category numbers for SKUs (RVL-<no.>-…), the same as on the live store
+  var CODES = ["men", "t-shirt", "polo", "half-shirt", "full-shirt", "trouser", "denim-pant", "jacket", "sweat-shirt", "women",
+    "the-house", "nior-division", "saint-sinners", "essential", "obsedian", "monarch-drop", "hoodie"];
+  categories.forEach(function (c) { c.code = CODES.indexOf(c.slug) + 1; });
 
   var attributes = [
     { id: "att_size", name: "Size", type: "button", values: ["S", "M", "L", "XL", "2XL", "3XL"].map(function (v) { return { label: v }; }), createdAt: T0 },
@@ -62,7 +80,7 @@
   var TYPE = {
     tee: { name: function (line, color) { return line + " Oversized T-shirt – " + color; }, cat: "cat_t_shirt" },
     shirt: { name: function (line, color) { return "Boxy Fitted Shirt – " + color; }, cat: "cat_half_shirt" },
-    trouser: { name: function (line, color) { return "Baggy Trouser – " + color; }, cat: "cat_trouser" }
+    trouser: { name: function (line, color) { return (/Trouser$/.test(line) ? line : line + " Baggy Trouser") + " – " + color; }, cat: "cat_trouser" }
   };
   var LINE = {
     "Fearless": { code: "FRL", about: "Cracked Fearless chest print on a dip-dyed, sun-faded body. Oversized fit with a dropped shoulder." },
@@ -79,10 +97,13 @@
     "Cloud Nine": { code: "CL9", about: "Small chest logo up front, a black-and-white cloud photo collage across the back." },
     "Halo": { code: "HAL", about: "Round Halo graphic on an acid-washed, oversized body." },
     "Boxy Fitted Shirt": { code: "BXS", type: "shirt", about: "Short-sleeve shirt with a boxy, relaxed fit, an open collar and an all-over print." },
-    "Baggy Trouser": { code: "BGT", type: "trouser", about: "Wide, baggy-fit trouser with a relaxed, full-length leg." }
+    "Baggy Trouser": { code: "BGT", type: "trouser", about: "Wide, baggy-fit trouser with a relaxed, full-length leg." },
+    "Rising Sight Trouser": { code: "RST", type: "trouser", about: "Wide, baggy-fit trouser with an elastic drawstring waist and pairs of gothic crosses printed down the legs." },
+    "Velocity": { code: "VLC", type: "trouser", about: "Wide, baggy-fit trouser with an elastic drawstring waist. Three bold stripes and an RVCHL panel run down the legs." },
+    "Claw": { code: "CLW", type: "trouser", about: "Wide, baggy-fit trouser with an elastic drawstring waist. Sharp claw stripes at the hem and an RVCHL mark at the hip." }
   };
   var COLOR = { "Black": "BLK", "Ocean Blue": "OBL", "Yellow": "YLW", "Brick Red": "BRD", "Blue": "BLU", "Cream": "CRM", "Coffee": "COF",
-    "Green": "GRN", "Red": "RED", "Pink": "PNK", "Charcoal": "CHR",
+    "Green": "GRN", "Red": "RED", "White": "WHT", "Pink": "PNK", "Charcoal": "CHR",
     "Mosaic": "MOS", "Line Art": "LNA", "Coral Wave": "CRW", "Sage Garden": "SGG", "Mono Bloom": "MNB" };
   var FIT = ["Model usually wears size L top and 32 waist bottoms. Model is wearing size L.", "Fits true to size.",
     "Model height: 6 ft 2 in (183 cm). Chest: 38 in (97 cm). Shoulder: 18.5 in (47 cm)."];
@@ -126,8 +147,13 @@
     ["Boxy Fitted Shirt", "Coral Wave", "#c98a7c", 850, 1290, "boxy-fitted-shirt-coral-wave", photos("shirt-coral-wave", 3), true, false],
     ["Boxy Fitted Shirt", "Sage Garden", "#8d958c", 850, 1290, "boxy-fitted-shirt-sage-garden", photos("shirt-sage-garden", 4), true, true],
     ["Boxy Fitted Shirt", "Mono Bloom", "#e9e6df", 850, 1290, "boxy-fitted-shirt-mono-bloom", photos("shirt-mono-bloom", 4), true, false],
-    ["Baggy Trouser", "Black", "#1f2022", 990, 1390, "baggy-trouser-black", photos("baggy-trouser-black", 3), true, true],
-    ["Baggy Trouser", "Charcoal", "#45474b", 990, 1390, "baggy-trouser-charcoal", photos("baggy-trouser-charcoal", 4), true, false]
+    ["Rising Sight Trouser", "Black", "#1f2022", 990, 1390, "rising-sight-trouser-black", photos("rising-sight-trouser-black", 5), true, true, 10],
+    ["Rising Sight Trouser", "White", "#ecebe6", 990, 1390, "rising-sight-trouser-white", photos("rising-sight-trouser-white", 4), true, true, 10],
+    ["Baggy Trouser", "White", "#ecebe6", 990, 1390, "baggy-trouser-white", photos("baggy-trouser-white", 5), true, true, 10],
+    ["Velocity", "Black", "#1f2022", 990, 1390, "velocity-baggy-trouser-black", photos("velocity-baggy-trouser-black", 5), true, true, 10],
+    ["Claw", "Black", "#1f2022", 990, 1390, "claw-baggy-trouser-black", photos("claw-baggy-trouser-black", 4), true, true, 10],
+    ["Baggy Trouser", "Black", "#1f2022", 990, 1390, "baggy-trouser-black", photos("baggy-trouser-black-c", 3), true, true, [12, 18, 14, 6]],
+    ["Baggy Trouser", "Charcoal", "#45474b", 990, 1390, "baggy-trouser-charcoal", photos("baggy-trouser-charcoal-c", 4), true, false, [18, 24, 20, 12]]
   ];
   var SIZES = ["M", "L", "XL", "2XL"];
   var STOCK = { M: 18, L: 24, XL: 20, "2XL": 12 };
@@ -140,7 +166,7 @@
       images: r[6], sizeGuide: "assets/img/size-guide-sample.webp",
       categoryIds: ["cat_men", type.cat], isNew: r[7], featured: r[8], trackStock: true, stock: 0,
       attributes: [{ name: "Size", values: SIZES.slice() }],
-      variants: SIZES.map(function (s) { return { id: "var_" + i + "_" + s.toLowerCase(), sku: sku + "-" + s, options: { Size: s }, price: null, stock: STOCK[s] - (i % 4) * 2 }; }),
+      variants: SIZES.map(function (s) { return { id: "var_" + i + "_" + s.toLowerCase(), sku: sku + "-" + s, options: { Size: s }, price: null, stock: Array.isArray(r[9]) ? r[9][SIZES.indexOf(s)] : r[9] != null ? r[9] : STOCK[s] - (i % 4) * 2 }; }),
       createdAt: T0 - i * 36e5, updatedAt: T0
     };
   });
@@ -179,6 +205,56 @@
       createdAt: Date.UTC(2026, 10, 12) - i * 36e5, updatedAt: Date.UTC(2026, 10, 12)
     });
   });
+  // RVCHL Dual Strike sweatshirt (Rafat, 2026-12-21): M and XL only, ৳1050 marked down to ৳850.
+  // It goes first in Sweat shirt; live stores get it once through core upgradeDb ("sweat-26").
+  products.splice(Math.max(0, products.map(function (p) { return p.categoryIds.indexOf("cat_sweat_shirt") > -1; }).indexOf(true)), 0, {
+    id: "prd_rvchl_dual_strike_oversized_sweatshirt_black", slug: "rvchl-dual-strike-oversized-sweatshirt-black", sku: "RV-DSS-BLK", status: "published",
+    name: "RVCHL Dual Strike Oversized Sweatshirt – Black", color: "Black", hex: "#1f2022", price: 850, comparePrice: 1050,
+    description: "A black oversized crew neck sweatshirt with the RVCHL Dual Strike back: two red panels with a white line, the white strike mark between them, red piping along the raglan seams and down the sleeves, and RVCHL on the cuffs. Small Ravelle mark on the chest.",
+    details: ["Soft, warm fleece-back fabric", "Crew neck with ribbed cuffs and hem", "Red raglan piping and sleeve stripes", "Oversized fit with a dropped shoulder", "Model usually wears size L"],
+    images: photos("rvchl-dual-strike-oversized-sweatshirt-black", 4), sizeGuide: "",
+    categoryIds: ["cat_men", "cat_sweat_shirt"], isNew: true, featured: false, trackStock: true, stock: 0,
+    attributes: [{ name: "Size", values: ["M", "XL"] }],
+    variants: [["M", 10], ["XL", 10]].map(function (v) { return { id: "var_dss_" + v[0].toLowerCase(), sku: "RV-DSS-BLK-" + v[0], options: { Size: v[0] }, price: null, stock: v[1] }; }),
+    createdAt: Date.UTC(2026, 11, 21), updatedAt: Date.UTC(2026, 11, 21)
+  });
+
+  // Oversized hoodies (December 2026), copied from the live ravellebd.com
+  // store where they were added in the admin: names, text, photos, stock and
+  // the "Oversized Hoodie" size chart as they are there. Live stores that
+  // started before them get any that are missing once through core upgradeDb
+  // ("hoodies"); a store that already has a slug keeps its own.
+  var HOODIE_CHART = { id: "sc_5fcf7ec54882", name: "Oversized Hoodie", title: "Oversized Hoodie", unit: "inch", note: "",
+    columns: ["Size", "Chest", "Length", "Sleeve"], rows: [["M", "42", "27", "9.5"], ["L", "44", "28", "10"], ["XL", "46", "29", "10.5"], ["XXL", "48", "30", "11"]],
+    createdAt: Date.UTC(2026, 11, 1), updatedAt: Date.UTC(2026, 11, 1) };
+  var HOODIES = [
+    ["knight-slayer-overized-hoodie-solid-black", "Knight Slayer Overized Hoodie - Solid Black", 6, "Knight Slayer Overized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["knight-slayer-overized-hoodie-solid-white", "Knight Slayer Overized Hoodie - Solid White", 4, "Knight Slayer Overized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["knight-slayer-overized-hoodie-solid-deep-maroon", "Knight Slayer Overized Hoodie - Solid Deep Maroon", 4, "Knight Slayer Overized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["knight-slayer-overized-hoodie-solid-coffee", "Knight Slayer Overized Hoodie - Solid Coffee", 5, "Knight Slayer Overized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-black-acid-washed", "Fearless Oversized Hoodie – Black Acid Washed", 5, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-marron-acid-washed", "Fearless Oversized Hoodie – Marron Acid Washed", 5, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-washed-emerald-green", "Fearless Oversized Hoodie – Washed Emerald Green", 5, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-washed-emerald-green-copy", "Fearless Oversized Hoodie – Solid Black", 4, "Cracked Fearless chest print on a acid washed one side brashed fabric's body. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-white", "Fearless Oversized Hoodie – White", 4, "Cracked Fearless by nature print on a white one side brushed fabric body, front and back. Oversized fit with a dropped shoulder.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["fearless-oversized-hoodie-solid-black-copy", "RVCHL Dual Strike Overized Hoodie - Solid White", 6, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["rvchl-dual-strike-overized-hoodie-solid-black", "RVCHL Dual Strike Overized Hoodie - Solid Black", 5, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 9], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["rvchl-dual-strike-overized-hoodie-solid-coffee", "RVCHL Dual Strike Overized Hoodie - Solid Coffee", 6, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]],
+    ["rvchl-dual-strike-overized-hoodie-solid-burgundy", "RVCHL Dual Strike Overized Hoodie - Solid Burgundy", 5, "The RVCHL Dual Strike Oversized Hoodie combines bold streetwear aesthetics with premium one side brush fabric's.", ["Model usually wears size L", "Fits true to size.", "Model height: 6 ft 2 in (183 cm).", "Chest: 40 in (97 cm).", "Shoulder: 18.5 in (47 cm)."], ["men", "hoodie", "the-house"], [["M", 10], ["L", 10], ["XL", 10], ["2XL", 10]]]
+  ];
+  // Photo file names when they differ from the slug (front first, back second)
+  var HOODIE_PHOTOS = { "knight-slayer-overized-hoodie-solid-white": "ks-hoodie-white", "knight-slayer-overized-hoodie-solid-deep-maroon": "ks-hoodie-deep-maroon", "knight-slayer-overized-hoodie-solid-coffee": "ks-hoodie-coffee" };
+  HOODIES.forEach(function (r, i) {
+    products.push({
+      id: "prd_" + r[0].replace(/-/g, "_"), slug: r[0], sku: "RV-HOD-" + (i + 1), status: "published",
+      name: r[1], color: "", hex: "#2b2c2e", price: 1450, comparePrice: null, description: r[3], details: r[4].slice(),
+      images: photos(HOODIE_PHOTOS[r[0]] || r[0], r[2]), sizeGuide: "", sizeChartId: HOODIE_CHART.id,
+      categoryIds: r[5].map(function (s) { return "cat_" + s.replace(/-/g, "_"); }), isNew: true, featured: true, trackStock: true, stock: 0,
+      attributes: [{ name: "Size", values: r[6].map(function (v) { return v[0]; }) }],
+      variants: r[6].map(function (v) { return { id: "var_h" + i + "_" + v[0].toLowerCase(), sku: "RV-HOD-" + (i + 1) + "-" + v[0], options: { Size: v[0] }, price: null, stock: v[1] }; }),
+      createdAt: Date.UTC(2026, 11, 1) + i * 36e5, updatedAt: Date.UTC(2026, 11, 1) + i * 36e5
+    });
+  });
 
   // ---------------------------------------------------------------------------
   // Settings
@@ -191,7 +267,7 @@
       tradeLicense: "TRAD/DNCC/XXXXXX/2026", tin: "XXXXXXXXXXXX", dbid: "XXXXXXXXXX", bin: "", website: "https://ravellebd.com"
     },
     social: { facebook: "https://www.facebook.com/profile.php?id=61590338530147", instagram: "https://www.instagram.com/ravellebd/", tiktok: "", youtube: "" },
-    seo: { title: "Ravelle – A Life Style Brand", description: "Heavyweight oversized tees, acid washes and baggy fits from Dhaka. Designed for presence, not attention." },
+    seo: { title: "Oversized Hoodies, T-shirts & Baggy Trousers in Bangladesh | Ravelle", description: "Shop Ravelle oversized hoodies, sweatshirts, jackets, T-shirts and baggy trousers, designed in Dhaka. Cash on delivery all over Bangladesh." },
     shipping: {
       zones: [
         { id: "inside-dhaka", name: "Inside Dhaka", fee: 70, days: "1–3 days" },
@@ -204,7 +280,7 @@
     chat: { enabled: true, title: "Ravelle", greeting: "Hi! Ask us anything about sizes, delivery or your order.",
       autoReply: true, autoReplyText: "Thanks for your message. We usually reply within a few minutes during store hours." },
     lowStock: 5,
-    announcement: "Free exchange within 7 days · Cash on delivery all over Bangladesh"
+    announcement: "Cash on delivery all over Bangladesh"
   };
 
   // ---------------------------------------------------------------------------
@@ -214,53 +290,53 @@
     home: {
       hero: {
         line1: "Designed for presence,", lead: "not", accent: "attention!",
-        cta1: "Shop now", cta1Link: "#shop", cta2: "Explore the House", cta2Link: "#category/the-house",
-        image: "assets/img/home/h-hero-fearless.webp", imageAlt: "Two models in the Fearless tee in black and in ocean blue"
+        cta1: "Shop now", cta1Link: "#shop", cta2: "Explore the House", cta2Link: "#category/men",
+        image: "assets/img/home/h-hero-hoodie.webp", imageAlt: "Model in the white Fearless oversized hoodie and a grey beanie"
       },
       tryLook: {
         title: "Try the Look.", sub: "Eleven looks, styled head to toe. Tap a look to see the pieces.", panelTitle: "In this look", totalTitle: "Complete the look", cta: "Add full look to bag",
         looks: [
-          { name: "Fearless", image: "assets/img/home/look-1.webp", imageAlt: "Model in the Fearless oversized T-shirt in yellow with the black baggy trouser", products: "fearless-oversized-t-shirt-yellow, baggy-trouser-black" },
-          { name: "RVCHL", image: "assets/img/home/look-2.webp", imageAlt: "Model in the RVCHL oversized T-shirt in black with the black baggy trouser", products: "rvchl-oversized-t-shirt-black, baggy-trouser-black" },
-          { name: "574", image: "assets/img/home/look-7.webp", imageAlt: "Model in the 574 acid washed oversized T-shirt in brick red with the black baggy trouser", products: "574-oversized-t-shirt-brick-red, baggy-trouser-black" },
-          { name: "Starlight Blue", image: "assets/img/home/look-10.webp", imageAlt: "Model in the Starlight oversized T-shirt in ocean blue, seen from the back with the black baggy trouser", products: "starlight-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
+          { name: "Knight Slayer Maroon", image: "assets/img/home/look-20.webp", imageAlt: "Model in the Knight Slayer oversized hoodie in deep maroon, seen from the back with the black Claw baggy trouser", products: "knight-slayer-overized-hoodie-solid-deep-maroon, claw-baggy-trouser-black" },
+          { name: "Duel Sttrike Hoodie", image: "assets/img/home/look-15.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in burgundy, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-burgundy, baggy-trouser-black" },
+          { name: "Fearless", image: "assets/img/home/look-16.webp", imageAlt: "Model in the Fearless oversized hoodie in washed emerald green with the black baggy trouser", products: "fearless-oversized-hoodie-washed-emerald-green, baggy-trouser-black" },
+          { name: "Knight Slayer White", image: "assets/img/home/look-21.webp", imageAlt: "Model walking in the Knight Slayer oversized hoodie in white with black baggy trousers", products: "knight-slayer-overized-hoodie-solid-white" },
+          { name: "Duel Sttrike Hoodie", image: "assets/img/home/look-18.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in coffee, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-coffee, baggy-trouser-black" },
           { name: "Paradox", image: "assets/img/home/look-8.webp", imageAlt: "Model in the Paradox oversized T-shirt in cream with the black baggy trouser", products: "paradox-oversized-t-shirt-cream, baggy-trouser-black" },
-          { name: "Starlight Black", image: "assets/img/home/look-5.webp", imageAlt: "Model in the Starlight oversized T-shirt in black with the black baggy trouser", products: "starlight-oversized-t-shirt-black, baggy-trouser-black" },
+          { name: "Dual Strike Sweatshirt", image: "assets/img/home/look-22.webp", imageAlt: "Model in the black RVCHL Dual Strike oversized sweatshirt, seen from the back with black jeans", products: "rvchl-dual-strike-oversized-sweatshirt-black" },
+          { name: "Knight Slayer", image: "assets/img/home/look-17.webp", imageAlt: "Model in the Knight Slayer oversized hoodie in black with black track trousers", products: "knight-slayer-overized-hoodie-solid-black" },
           { name: "RVCHL Blue", image: "assets/img/home/look-11.webp", imageAlt: "Model in the RVCHL oversized T-shirt in ocean blue, seen from the back with the black baggy trouser", products: "rvchl-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
-          { name: "Fearless Blue", image: "assets/img/home/look-12.webp", imageAlt: "Model in the Fearless oversized T-shirt in ocean blue with the black baggy trouser", products: "fearless-oversized-t-shirt-ocean-blue, baggy-trouser-black" },
-          { name: "Stride Out", image: "assets/img/home/look-6.webp", imageAlt: "Model in the Stride Out oversized T-shirt in blue with the black baggy trouser", products: "stride-out-oversized-t-shirt-blue, baggy-trouser-black" },
-          { name: "Fearless Black", image: "assets/img/home/look-13.webp", imageAlt: "Model in the Fearless oversized T-shirt in black with the black baggy trouser", products: "oversized-t-shirt-fearless-black, baggy-trouser-black" },
-          { name: "Trust Broken", image: "assets/img/home/look-14.webp", imageAlt: "Model in the Trust Broken oversized T-shirt in black with the black baggy trouser", products: "trust-broken-oversized-t-shirt-black, baggy-trouser-black" }
+          { name: "Dual Strike Black", image: "assets/img/home/look-19.webp", imageAlt: "Model in the RVCHL Dual Strike oversized hoodie in black, seen from the back with blue baggy jeans", products: "rvchl-dual-strike-overized-hoodie-solid-black, baggy-trouser-black" },
+          { name: "Fearless Blue", image: "assets/img/home/look-12.webp", imageAlt: "Model in the Fearless oversized T-shirt in ocean blue with the black baggy trouser", products: "fearless-oversized-t-shirt-ocean-blue, baggy-trouser-black" }
         ]
       },
       house: {
         eyebrow: "New in", titleStart: "Trendy", accent: "oversized", titleEnd: "items.", linkLabel: "Shop all →", link: "#category/men",
-        card1: { image: "assets/img/home/h-tee-cat-full.webp", meta: "Shop T-shirts →", title: "Oversized\nT-shirt", link: "#category/t-shirt" },
-        card2: { image: "assets/img/home/h-shirt-cat-full.webp", meta: "Shop shirts →", title: "Boxy Fitted\nShirt", link: "#category/half-shirt" }
+        card1: { image: "assets/img/home/h-hoodie-cat-full.webp", meta: "Shop hoodies →", title: "Oversized\nHoodie", link: "#category/hoodie" },
+        card2: { image: "assets/img/home/h-trouser-cat-full.webp", meta: "Shop trousers →", title: "Baggy\nTrouser", link: "#category/trouser" }
       },
       poster: {
-        kicker: "Up to 31% off", title: "Raining offers\nfor hot summer", cta: "Shop the sale", ctaLink: "#on-sale",
-        image: "assets/img/home/h-poster-fearless.webp", imageAlt: "Model in the Fearless oversized T-shirt in yellow with black baggy trousers, in front of a Fearless flag",
-        marqueeTop: "RAINING OFFERS FOR HOT SUMMER", marqueeBottom: "OWN THE STREET"
+        kicker: "Up to 31% off", title: "Winter deals\non every fit", cta: "Shop the sale", ctaLink: "#on-sale",
+        image: "assets/img/home/h-poster-duo.webp", imageAlt: "Two models in the Fearless oversized T-shirt, in black and in ocean blue",
+        marqueeTop: "WINTER DEALS ON EVERY FIT", marqueeBottom: "OWN THE STREET"
       },
       arrivals: {
         titleStart: "Fresh fits for your", accent: "next", titleEnd: "move!",
         // Tabs under the heading. Category is a category slug (t-shirt, half-shirt, full-shirt, trouser,
         // polo...) or top-selling; join several slugs with commas. Clear a label to hide its tab.
         tabs: [
-          { label: "T-shirt", category: "t-shirt" },
-          { label: "Shirt", category: "half-shirt, full-shirt" },
-          { label: "Trouser", category: "trouser" },
-          { label: "Polo", category: "polo" },
+          { label: "Hoodie", category: "hoodie" },
+          { label: "Sweat Shirt", category: "sweat-shirt" },
+          { label: "Jacket", category: "jacket" },
+          { label: "T-Shirt", category: "t-shirt" },
           { label: "Top Selling", category: "top-selling" }
         ]
       },
       lookbook: {
-        marqueeBack: "FRESH FITS FOR YOUR NEXT MOVE", marqueeFront: "YOUR NEXT MOVE",
+        marqueeBack: "WINTER 26/27 · LAYER UP", marqueeFront: "STAY WARM",
         looks: [
-          { image: "assets/img/home/lb-1.webp", name: "Fearless tee\nOcean blue" },
-          { image: "assets/img/home/lb-2.webp", name: "Brand New Day tee\nBlack" },
-          { image: "assets/img/home/lb-3.webp", name: "Starlight tee\nBlack" }
+          { image: "assets/img/home/lb-4.webp", name: "Fearless hoodie\nBlack" },
+          { image: "assets/img/home/lb-5.webp", name: "Experimental hoodie\nDrop 3" },
+          { image: "assets/img/home/lb-6.webp", name: "Dual Strike hoodie\nBlack" }
         ]
       },
       categories: { eyebrow: "Shop men" },
@@ -289,9 +365,9 @@
     },
     // Home page popup banner (Admin › Popup banner): shows 2 seconds after the home page opens, once per visit
     popup: {
-      enabled: true, delay: 2, image: "assets/img/home/h-poster-fearless.webp", mobileImage: "", imageAlt: "Fearless oversized T-shirt",
-      eyebrow: "This week only", title: "Fearless drop\n25% off", text: "The new Fearless oversized tees in four washes. Cash on delivery all over Bangladesh.",
-      buttonText: "Shop the drop", buttonLink: "#on-sale", version: 1
+      enabled: true, delay: 2, image: "assets/img/home/h-popup-winter.webp", mobileImage: "", imageAlt: "Three models from the back in the Fearless hoodie in grey, the RVCHL hoodie in maroon and a black RVCHL sweatshirt",
+      eyebrow: "Winter 26/27", title: "Winter\nhoodie sale", text: "Oversized hoodies for the cold days. Cash on delivery all over Bangladesh.",
+      buttonText: "Shop hoodies", buttonLink: "#category/hoodie", version: 2
     },
     // Store locations: shops are grouped by district, in the order set in districtOrder (Admin › Pages › Store locations)
     stores: {
@@ -348,9 +424,9 @@
         { id: "mi_sale2", label: "On sale", url: "#on-sale", children: [] }
       ] },
       { id: "mi_men", label: "Men", url: "#category/men", image: "assets/img/menu-men.webp", children: [
+        catLink("jacket", "Jacket"), catLink("sweat-shirt", "Sweat shirt"), catLink("hoodie", "Hoodie"),
         catLink("t-shirt", "T-shirt"), catLink("polo", "Polo"), catLink("half-shirt", "Half shirt"),
-        catLink("full-shirt", "Full shirt"), catLink("trouser", "Trouser"), catLink("denim-pant", "Denim pant"),
-        catLink("jacket", "Jacket"), catLink("sweat-shirt", "Sweat shirt")
+        catLink("full-shirt", "Full shirt"), catLink("trouser", "Trouser"), catLink("denim-pant", "Denim pant")
       ] },
       { id: "mi_women", label: "Women", url: "#category/women", children: [] },
       { id: "mi_newin", label: "New in", url: "#new-in", children: [] },
@@ -380,7 +456,7 @@
   ];
 
   return {
-    version: 2, settings: settings, categories: categories, attributes: attributes, products: products, sizeCharts: [],
+    version: 2, settings: settings, categories: categories, attributes: attributes, products: products, sizeCharts: [HOODIE_CHART],
     pages: pages, menus: menus, coupons: coupons, counters: { order: 1000 }
   };
 });

@@ -107,7 +107,7 @@ button { font: inherit; color: inherit; }
 .slat.is-building > img { visibility: hidden; }
 
 /* 1. Hero ----------------------------------------------------------------- */
-.hero { padding: 10px var(--gut-r) 0 var(--gut); }
+.hero { padding: max(10px, env(safe-area-inset-top, 0px)) var(--gut-r) 0 var(--gut); }
 .hero__panel {
   position: relative; overflow: hidden;
   border-radius: var(--r-lg);
@@ -177,6 +177,20 @@ button { font: inherit; color: inherit; }
   transform-origin: 50% 100%;
 }
 .hero__model img { width: 100%; height: auto; }
+/* Hero fits one screen (Rafat, Dec 2026). The photo sits in a fixed frame that
+   fills the space under the copy and is cropped from the bottom, so any upload
+   works: a tall cut-out (head near the top) looks best. The frame rises into the
+   copy so the model's head/cap overlaps the heading; the buttons stay on top. */
+.hero:not(.pagehead) > .hero__panel { height: clamp(560px, calc(100svh - 52px), 860px); min-height: 0; grid-template-rows: auto auto minmax(0, 1fr); }
+.hero__copy { z-index: auto; }
+.hero .display { position: relative; z-index: 1; }
+.hero__ctas { position: relative; z-index: 3; }
+.hero__model {
+  --rise: clamp(70px, 9vh, 120px);
+  z-index: 2; align-self: stretch; width: min(560px, 46%);
+  height: calc(100% + var(--rise)); margin-top: calc(var(--rise) * -1); overflow: hidden;
+}
+.hero__model img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
 
 .hero__side { position: absolute; left: 30px; bottom: 64px; width: 210px; z-index: 2; display: grid; gap: 18px; }
 /* Social links: fixed bottom-left, side by side, level with the chat button */
@@ -215,6 +229,9 @@ button { font: inherit; color: inherit; }
   animation: slats 1s cubic-bezier(.7,0,.3,1) .25s both, settle .9s cubic-bezier(.65,0,.25,1) 1.55s both;
 }
 .js-intro .nav > * { animation: fadeIn .7s ease .1s both; }
+/* The intro waits until the hero photo has loaded (index.html marks it hero-ok), so the photo
+   never pops in half-way through or after the copy. */
+.js-intro:not(.hero-ok) .hero:not(.pagehead) *, .js-intro:not(.hero-ok) .hero:not(.pagehead) .hero__model { animation-play-state: paused !important; }
 .js-intro .display .line > span { animation: lineUp .8s var(--ease) both; }
 .js-intro .display .line:nth-child(1) > span { animation-delay: 2.15s; }
 .js-intro .display .line:nth-child(2) > span { animation-delay: 2.3s; }
@@ -527,7 +544,8 @@ button { font: inherit; color: inherit; }
   .nav__menu { display: none; }
   .nav__burger { display: grid; }
   .hero__panel { min-height: 0; }
-  .hero__model { width: min(620px, 96%); margin-bottom: 0; }
+  .hero:not(.pagehead) > .hero__panel { height: clamp(540px, calc(100svh - 52px), 820px); }
+  .hero__model { width: min(520px, 80%); margin-bottom: 0; --rise: 56px; }
   .hero__side { display: none; }
   .hero__reel { width: 150px; right: 14px; bottom: 14px; }
   .collage { grid-template-columns: 1fr 1fr; padding-block: 80px; }
@@ -545,7 +563,7 @@ button { font: inherit; color: inherit; }
   .nav { padding-inline: 12px; }
   .hero__copy { padding-top: 46px; }
   .hero__ctas .pill { height: 38px; padding: 0 16px; font-size: 10.5px; }
-  .hero__model { width: 100%; }
+  .hero__model { width: 100%; --rise: 64px; }
   .hero__reel { display: none; }
   .house__cards { grid-template-columns: 1fr; }
   .arrivals__head { grid-template-columns: 1fr 1fr; }
@@ -584,7 +602,7 @@ body.is-locked { overflow: hidden; }
 .display--page { font-size: clamp(34px, 6vw, 88px); }
 .display--page .line { display: inline; overflow: visible; }
 .pagehead__sub { margin: 0; color: var(--ink-2); font-size: 13.5px; max-width: 46ch; }
-.page { min-height: 50vh; }
+.page { min-height: 100vh; min-height: 100svh; }
 /* What the server sends inside a page before the store's JavaScript draws it (search engines read this) */
 /* The plain copy the server puts in the page (for search engines and link previews) stays invisible while the
    store's script draws the real page over it, so visitors don't see it flash and jump. If the script fails,
@@ -600,6 +618,8 @@ body.is-locked { overflow: hidden; }
 
 /* Shop */
 .shop { padding: 36px var(--gut-r) 110px var(--gut); max-width: var(--wrap); margin: 0 auto; }
+/* PC: products use the screen width, 10% space each side, 4 in a row (Rafat, Dec 2026) */
+@media (min-width: 961px) { .shop { max-width: none; padding-inline: 10vw; } }
 .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .filters--left { justify-content: flex-start; margin: 0; }
 .toolbar__right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -662,6 +682,9 @@ body.is-locked { overflow: hidden; }
 .pd__gallery { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
 .pd__main { grid-column: 2; grid-row: 1; aspect-ratio: 4 / 5; border-radius: var(--r-md); background: #dfe1e3; }
 .pd__main > img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
+.pd__main { overflow: hidden; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+.pd__main > img { -webkit-user-drag: none; -webkit-touch-callout: none; will-change: transform; }
+.pd__main.is-swiping { cursor: grabbing; }
 .pd__tag { position: absolute; z-index: 2; left: 14px; bottom: 14px; padding: 6px 10px; border-radius: 999px; background: rgba(17,18,20,.85); color: var(--paper); }
 .pd__thumbs { grid-column: 1; grid-row: 1; display: grid; gap: 10px; align-content: start; }
 .pd__thumb { aspect-ratio: 4 / 5; border-radius: 10px; padding: 0; border: 0; cursor: pointer; background: #dfe1e3; opacity: .55; transition: opacity .2s, box-shadow .2s; }
@@ -972,7 +995,7 @@ details[open] > .menu__link::after { transform: rotate(45deg); }
 .paybox { padding: 14px; border-radius: 12px; background: var(--ground); display: grid; gap: 10px; }
 .paybox[hidden] { display: none; }
 .paybox p { margin: 0; font-size: 14px; line-height: 1.6; }
-.ssl-row img { max-height: 70px; width: auto; }
+.ssl-row img { max-height: 70px; width: auto; max-width: 100%; height: auto; object-fit: contain; }
 .ssl-row__fallback { display: none; color: var(--ink-2); }
 .ssl-row.no-img .ssl-row__fallback { display: block; }
 .agree { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-radius: var(--r-md); background: var(--paper); font-size: 13px; line-height: 1.5; cursor: pointer; }
@@ -1103,8 +1126,9 @@ a.contact__card:hover, button.contact__card:hover { transform: translateY(-2px);
 .cookies { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 34; width: min(420px, calc(100vw - 100px)); display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: var(--r-md); background: var(--paper); box-shadow: 0 20px 40px -20px rgba(17,18,20,.5); font-size: 12.5px; }
 .cookies[hidden] { display: none; }
 .cookies p { margin: 0; color: var(--ink-2); }
-.demo-bar { position: fixed; left: 50%; top: 0; translate: -50% 0; z-index: 29; margin: 0; padding: 5px 14px; border-radius: 0 0 12px 12px; background: #e2ff3d; color: var(--ink); white-space: nowrap; }
+.demo-bar { position: fixed; left: 50%; top: env(safe-area-inset-top, 0px); translate: -50% 0; z-index: 29; margin: 0; padding: 5px 14px; border-radius: 0 0 12px 12px; background: #e2ff3d; color: var(--ink); white-space: nowrap; }
 .demo-bar[hidden] { display: none; }
+@media (max-width: 520px) { .demo-bar { font-size: 10px; padding: 4px 12px; } .demo-bar__more { display: none; } }
 .demo-bar a { text-decoration: underline; }
 
 /* Visual editing inside the admin panel */
@@ -1227,10 +1251,15 @@ a.contact__card:hover, button.contact__card:hover { transform: translateY(-2px);
   .stores, .fr { gap: 36px; }
 }
 
-/* Category pages: the second photo shows on hover */
-.card__img--alt { opacity: 0; transition: opacity .45s var(--ease) !important; }
-@media (hover: hover) {
-  #shopGrid .card:hover .card__img--alt { opacity: 1; }
+/* Product cards: the 2nd photo fades in on hover (mouse) or while a finger rests on the card
+   (.is-alt, store.js), and fades out again when the pointer/finger leaves. Both photos sit
+   in the same box and only opacity changes, so nothing moves or overlaps. */
+.card__img--alt { opacity: 0; pointer-events: none; transform: none !important; transition: opacity .35s ease !important; }
+.card img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.card.is-alt .card__img--alt, #shopGrid .card.is-alt .card__img--alt { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .card:hover .card__img--alt, #shopGrid .card:hover .card__img--alt { opacity: 1; }
+  .card:has(.card__img--alt):hover > .card__img:not(.card__img--alt) { transform: none; }
 }
 
 /* Product page: 3x zoom under the pointer */

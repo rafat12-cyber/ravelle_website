@@ -68,8 +68,10 @@ async function main() {
   assert.ok(/<meta property="og:image" content="https:\/\/shop\.example\/assets\/img\/products\//.test(r.body), "og:image is the product photo");
   assert.ok(r.body.indexOf('<base href="/">') > -1 && r.body.indexOf('name="rv-routes"') > -1, "base href and path routing");
   assert.ok(/<section class="ssr">[\s\S]*<h1>/.test(r.body) && r.body.indexOf('data-view="home" data-page="home" hidden') > -1, "readable page content, home hidden");
-  var graph = ld(r.body), prod = graph.filter(function (x) { return x["@type"] === "Product"; })[0];
-  assert.ok(prod && prod.sku === tee.sku && prod.offers.price === tee.price && prod.offers.priceCurrency === "BDT", "Product structured data");
+  var graph = ld(r.body), group = graph.filter(function (x) { return x["@type"] === "ProductGroup"; })[0];
+  assert.ok(group && group.productGroupID === tee.sku && group.hasVariant.length > 1, "size variants grouped for Google");
+  var prod = group.hasVariant[0];
+  assert.ok(prod["@type"] === "Product" && prod.size && prod.sku.indexOf(tee.sku) === 0 && prod.offers.price === tee.price && prod.offers.priceCurrency === "BDT", "Product structured data");
   assert.ok(graph.some(function (x) { return x["@type"] === "BreadcrumbList"; }), "breadcrumbs");
   console.log("✓ product page: title, canonical, preview tags, Product + Offer data, readable content");
 

@@ -10,7 +10,7 @@
 
 var POLICIES = { terms: "Terms & conditions", privacy: "Privacy policy", refund: "Return & refund policy", delivery: "Delivery policy" };
 var LISTS = {
-  shop: { title: "Shop all", text: "Every Ravelle piece: oversized T-shirts, boxy shirts and baggy trousers." },
+  shop: { title: "Shop all", text: "Every Ravelle piece: oversized hoodies, sweatshirts, jackets, T-shirts, boxy shirts and baggy trousers." },
   "new-in": { title: "New in", text: "The latest Ravelle drops." },
   "on-sale": { title: "On sale", text: "Ravelle pieces marked down." }
 };
@@ -69,11 +69,14 @@ function catUrl(base, c) { return base + "/product-category/" + encodeURICompone
 // Google's product types: T-shirts, polos and shirts are "Shirts & Tops" (212), trousers are "Pants" (204)
 function googleCategory(db, p) {
   var t = catTree(db, p);
+  if (t.jacket) return "5598"; // Outerwear > Coats & Jackets
   if (t.trouser || t["denim-pant"]) return "204";
+  if (t.hoodie || t["sweat-shirt"]) return "212";
   if (t["t-shirt"] || t.polo || t["half-shirt"] || t["full-shirt"]) return "212";
   var n = (p.name || "").toLowerCase();
+  if (/jacket|coat/.test(n)) return "5598";
   if (/trouser|pant|jogger|denim/.test(n)) return "204";
-  if (/shirt|tee|polo|top/.test(n)) return "212";
+  if (/shirt|tee|polo|top|hoodie|sweat/.test(n)) return "212";
   return "1604";
 }
 function gender(db, p) {
@@ -146,6 +149,27 @@ function productLd(db, base, p) {
   ld.audience = { "@type": "PeopleAudience", suggestedGender: gender(db, p), suggestedMinAge: 13 };
   return ld;
 }
+// A product sold in several sizes: one ProductGroup with a Product (and its own offer and stock) per size,
+// the way Google reads size variants for shopping results
+function productGroupLd(db, base, p) {
+  var main = productLd(db, base, p), url = productUrl(base, p);
+  var sized = (p.variants || []).filter(function (v) { return v.options && (v.options.Size || v.options.size); });
+  if (sized.length < 2) return [main];
+  var group = { "@type": "ProductGroup", "@id": url + "#product", name: p.name, url: url, description: main.description, image: main.image, brand: main.brand,
+    productGroupID: p.sku, variesBy: ["https://schema.org/size"], audience: main.audience };
+  if (main.color) group.color = main.color;
+  if (main.category) group.category = main.category;
+  group.hasVariant = sized.map(function (v) {
+    var size = v.options.Size || v.options.size, price = v.price != null && v.price !== "" ? Number(v.price) : p.price;
+    var offer = Object.assign({}, main.offers, { url: url + "?size=" + encodeURIComponent(size), price: price,
+      availability: !p.trackStock || (parseInt(v.stock, 10) || 0) > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock" });
+    if (offer.priceSpecification) offer.priceSpecification = [{ "@type": "UnitPriceSpecification", price: price, priceCurrency: "BDT" }, main.offers.priceSpecification[1]];
+    var vp = { "@type": "Product", name: p.name + " – " + size, sku: v.sku || p.sku + "-" + size, size: size, image: main.image[0], offers: offer };
+    if (main.color) vp.color = main.color;
+    return vp;
+  });
+  return [group];
+}
 
 // --- Page head for each address ----------------------------------------------------------------
 // Returns { redirect } for a moved address, otherwise { status, title, description, canonical, image, type, noindex, ld, extra }
@@ -178,10 +202,10 @@ function resolve(db, base, pathname) {
     out.type = "product";
     out.extra = [["product:price:amount", String(pr.price)], ["product:price:currency", "BDT"], ["product:availability", inStock(pr) ? "in stock" : "out of stock"],
       ["product:condition", "new"], ["product:brand", name], ["product:retailer_item_id", pr.sku]];
-    out.ld.push(productLd(db, base, pr), breadcrumbs(crumbs));
+    out.ld = out.ld.concat(productGroupLd(db, base, pr), [breadcrumbs(crumbs)]);
     out.body = crumbHtml(crumbs) + "<h1>" + esc(pr.name) + "</h1>" +
       '<p class="ssr__price">৳' + money(pr.price) + (offOf(pr) ? " <s>৳" + money(pr.comparePrice) + "</s>" : "") + (inStock(pr) ? "" : " · Sold out") + "</p>" +
-      ((pr.images || [])[0] ? '<img src="' + esc(pr.images[0]) + '" alt="' + esc(pr.name) + '" width="690" height="966">' : "") +
+      ((pr.images || [])[0] ? '<img src="' + esc(pr.images[0]) + '" alt="' + esc(pr.name) + '" width="690" height="862">' : "") +
       (pr.description ? "<p>" + esc(pr.description) + "</p>" : "") +
       ((pr.details || []).length ? "<ul>" + pr.details.map(function (d) { return "<li>" + esc(d) + "</li>"; }).join("") + "</ul>" : "") +
       (sizesOf(pr).length ? "<p>Sizes: " + esc(sizesOf(pr).join(", ")) + "</p>" : "");
@@ -299,13 +323,31 @@ function render(html, head) {
     .replace(/<meta name="description" content="[^"]*">/i, '<meta name="description" content="' + esc(head.description) + '">\n<meta name="rv-routes" content="path">\n' + tags.filter(Boolean).join("\n"));
 }
 
+// The home hero photo set in Admin, written straight into the page so the browser never shows the photo
+// that index.html ships with first (and then swaps it). The preload link points at the same photo.
+function heroFirst(html, db) {
+  var hero = ((db.pages || {}).home || {}).hero || {}, src = hero.image;
+  if (!src || typeof src !== "string") return html;
+  var a = esc(src);
+  return html
+    .replace(/(<link rel="preload" as="image" href=")[^"]*(")/, function (m, x, y) { return x + a + y; })
+    .replace(/(<figure class="hero__model">\s*<img )([^>]*)>/, function (m, pre, attrs) {
+      attrs = attrs.replace(/\s(?:srcset|sizes)="[^"]*"/g, "").replace(/(^|\s)src="[^"]*"/, function (m2, sp) { return sp + 'src="' + a + '"'; });
+      if (hero.imageAlt) attrs = attrs.replace(/(^|\s)alt="[^"]*"/, function (m2, sp) { return sp + 'alt="' + esc(hero.imageAlt) + '"'; });
+      return pre + attrs + ">";
+    });
+}
+
 // --- Sitemap and robots ------------------------------------------------------------------------
 function sitemap(db, base) {
   var day = function (t) { return new Date(t || Date.now()).toISOString().slice(0, 10); };
   var newest = published(db).reduce(function (m, p) { return Math.max(m, p.updatedAt || p.createdAt || 0); }, 0);
   var urls = [{ loc: base + "/", mod: newest, pri: "1.0" }];
   ["shop", "new-in", "on-sale"].forEach(function (k) { urls.push({ loc: base + "/" + k, mod: newest, pri: "0.8" }); });
-  (db.categories || []).forEach(function (c) { if (productsIn(db, c).length) urls.push({ loc: catUrl(base, c), mod: newest, pri: "0.8" }); });
+  (db.categories || []).forEach(function (c) {
+    var inCat = productsIn(db, c);
+    if (inCat.length) urls.push({ loc: catUrl(base, c), mod: inCat.reduce(function (m, p) { return Math.max(m, p.updatedAt || p.createdAt || 0); }, 0) || newest, pri: "0.8" });
+  });
   published(db).forEach(function (p) {
     urls.push({ loc: productUrl(base, p), mod: p.updatedAt || p.createdAt, pri: "0.9", images: (p.images || []).slice(0, 4).map(function (i) { return abs(base, i); }).filter(Boolean) });
   });
@@ -394,4 +436,4 @@ function announce(html, settings) {
   return html.replace('<p class="announce mono" id="announce" hidden></p>', '<p class="announce mono" id="announce"' + (style ? ' style="' + esc(style) + '"' : "") + ">" + esc(text) + "</p>");
 }
 
-module.exports = { announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };
+module.exports = { heroFirst: heroFirst, announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };

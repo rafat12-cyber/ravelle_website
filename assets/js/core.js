@@ -900,7 +900,26 @@
       var cancelled = orders.filter(function (o) { return o.status === "cancelled"; }).length;
       var returned = orders.filter(function (o) { return o.status === "returned"; }).length;
       var visits = base.totals.visits;
+      // Money: gross sales (item value of every order that wasn't cancelled), revenue (what delivered
+      // orders brought in) and the courier's cash-on-delivery charge on that cash (Pathao takes 1%)
+      var codPct = +(((db.settings || {}).payments || {}).codChargePct);
+      if (!(codPct >= 0 && codPct <= 10)) codPct = 1;
+      var money = { gross: 0, discounts: 0, delivery: 0, deliveredOrders: 0, revenue: 0, cod: 0, codPct: codPct, codCharge: 0, net: 0, pendingOrders: 0, pending: 0, returnedOrders: 0, returnedValue: 0 };
+      orders.forEach(function (o) {
+        if (o.status === "cancelled") return;
+        money.gross += o.items.reduce(function (s, it) { return s + it.lineTotal; }, 0);
+        money.discounts += o.discount || 0;
+        if (o.status === "delivered" || o.status === "partial_return") {
+          var got = o.status === "partial_return" && o.returns ? Math.max(0, o.total - o.returns.reduce(function (s, r) { return s + (r.price || 0) * (r.qty || 0); }, 0)) : o.total;
+          money.deliveredOrders++; money.revenue += got; money.delivery += o.shipping || 0;
+          if (o.paymentMethod === "cod") money.cod += got;
+        } else if (o.status === "returned") { money.returnedOrders++; money.returnedValue += o.total; }
+        else { money.pendingOrders++; money.pending += o.total; }
+      });
+      money.codCharge = Math.round(money.cod * codPct / 100);
+      money.net = money.revenue - money.codCharge;
       return {
+        money: money,
         range: base.range, totals: base.totals, previous: base.previous,
         traffic: { visits: visits, pageviews: tot.pageviews, newVisitors: Math.min(tot.newVisitors, visits), pagesPerVisit: visits ? +(tot.pageviews / visits).toFixed(1) : 0, checkouts: tot.checkouts },
         series: series,
@@ -1979,8 +1998,26 @@
       var db = c.db, b = c.body || {};
       var o = db.orders.filter(function (x) { return x.id === c.params.id || x.number === String(c.params.id).toUpperCase(); })[0];
       if (!o) fail(404, "Order not found.");
-      if (onCourier(o)) fail(400, "This order is already with the courier, so it can't be edited here. Change the parcel in the courier's panel, or cancel it there first.");
       var changes = [], errors = {};
+      // Order date (for an order taken by phone or in person earlier). Every change is logged with who made it.
+      if (b.createdAt !== undefined && b.createdAt !== null && b.createdAt !== "") {
+        var at = int(b.createdAt);
+        if (!at || at < Date.UTC(2020, 0, 1) || at > now() + 5 * 6e4) fail(400, "Choose an order date that isn't in the future.", { createdAt: "Choose a date that isn't in the future." });
+        if (Math.abs(at - o.createdAt) >= 6e4) {
+          var bd = function (t) { return new Date(t + 6 * 36e5).toISOString().slice(0, 16).replace("T", " "); };
+          changes.push("Order date: " + bd(o.createdAt) + " → " + bd(at));
+          if (o.history[0] && o.history[0].at === o.createdAt) o.history[0].at = at;
+          o.createdAt = at;
+        }
+      }
+      if (b.dateOnly) {
+        if (!changes.length) return { order: o, changed: false };
+        o.updatedAt = now();
+        o.history.push({ at: now(), status: o.status, note: "Order edited · " + changes.join(" · ") + (str(b.note, 500) ? " · " + str(b.note, 500) : ""), by: c.auth ? c.auth.name : "System", internal: true });
+        emit(db, "order.updated", o);
+        return { order: o, changed: true };
+      }
+      if (onCourier(o)) fail(400, "This order is already with the courier, so only its date can be changed here. Change the parcel in the courier's panel, or cancel it there first.");
       if (b.customer) {
         var cu = b.customer, info = { name: str(cu.name, 80), phone: str(cu.phone, 20), email: str(cu.email, 120), address: str(cu.address, 300), city: str(cu.city, 60) };
         if (!info.name) errors.name = "Enter the customer's name.";
@@ -3030,7 +3067,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3147,6 +3184,190 @@
     if (done.indexOf("rvl-skus") < 0) {
       renumberSkus(db);
       done.push("rvl-skus");
+      changed = true;
+    }
+    // Hoodie category, its size chart and 9 oversized hoodies (Dec 2026), added to
+    // stores that don't have them yet. A category or product that is already
+    // there by slug is left alone, so a store that made them in the admin keeps its own.
+    if (done.indexOf("hoodies") < 0) {
+      var hs = (seed.categories || []).filter(function (c) { return c.slug === "hoodie"; })[0];
+      var hc = (db.categories || []).filter(function (c) { return c.slug === "hoodie"; })[0];
+      if (!hc && hs) {
+        hc = clone(hs);
+        if (db.categories.some(function (c) { return c.id === hc.id; })) hc.id = "cat_hoodie_" + Date.now().toString(36);
+        if (db.categories.some(function (c) { return int(c.code, 0) === int(hc.code, 0); })) delete hc.code;
+        db.categories.push(hc);
+        ensureCatCodes(db);
+      }
+      var hmap = {};
+      if (hs && hc) hmap[hs.id] = hc.id;
+      (seed.sizeCharts || []).forEach(function (t) { if (t.id === "sc_5fcf7ec54882" && !db.sizeCharts.some(function (x) { return x.id === t.id || String(x.name).toLowerCase() === String(t.name).toLowerCase(); })) db.sizeCharts.push(clone(t)); });
+      var chart = db.sizeCharts.filter(function (x) { return x.id === "sc_5fcf7ec54882" || String(x.name).toLowerCase() === "oversized hoodie"; })[0];
+      var hslugs = {};
+      (db.products || []).forEach(function (p) { hslugs[p.slug] = 1; });
+      var cids = {};
+      (db.categories || []).forEach(function (c) { cids[c.id] = 1; });
+      // A missing hoodie goes right after the one before it in the seed (so the Knight Slayer
+      // colours sit next to the black one, first in Hoodie), else before the first hoodie.
+      var prevSlug = null;
+      (seed.products || []).forEach(function (p) {
+        if (!hs || p.categoryIds.indexOf(hs.id) < 0) return;
+        if (hslugs[p.slug]) { prevSlug = p.slug; return; }
+        var np = clone(p);
+        np.categoryIds = np.categoryIds.map(function (id) { return hmap[id] || id; }).filter(function (id) { return cids[id]; });
+        np.sizeChartId = chart ? chart.id : "";
+        var at = -1;
+        if (prevSlug) at = db.products.map(function (x) { return x.slug; }).indexOf(prevSlug) + 1;
+        if (at < 1 && hc) at = db.products.map(function (x) { return (x.categoryIds || []).indexOf(hc.id) > -1; }).indexOf(true);
+        if (at < 0) db.products.push(np); else db.products.splice(at, 0, np);
+        hslugs[p.slug] = 1;
+        prevSlug = p.slug;
+      });
+      renumberSkus(db);
+      var hmen = ((db.menus || {}).header || []).filter(function (m) { return m.id === "mi_men"; })[0];
+      if (hmen) {
+        hmen.children = hmen.children || [];
+        if (!hmen.children.some(function (i) { return i.url === "#category/hoodie"; })) hmen.children.push({ id: "mi_hoodie", label: "Hoodie", url: "#category/hoodie", children: [] });
+      }
+      done.push("hoodies");
+      changed = true;
+    }
+    // Men menu: winter categories (Jacket, Sweat shirt, Hoodie) first, everything else after them in its old order (Rafat, 2026-12-21)
+    if (done.indexOf("men-winter-first") < 0) {
+      var wmen = ((db.menus || {}).header || []).filter(function (m) { return m.id === "mi_men"; })[0];
+      if (wmen && wmen.children) {
+        var winter = ["#category/jacket", "#category/sweat-shirt", "#category/hoodie"];
+        var first = winter.map(function (u) { return wmen.children.filter(function (i) { return i.url === u; })[0]; }).filter(Boolean);
+        wmen.children = first.concat(wmen.children.filter(function (i) { return first.indexOf(i) < 0; }));
+      }
+      done.push("men-winter-first");
+      changed = true;
+    }
+    // New trousers (Rafat, 2026-12-21): Rising Sight (black, white), Baggy Trouser White, Velocity and Claw.
+    // Only the ones missing by slug are added.
+    if (done.indexOf("trousers-26") < 0) {
+      var tslugs = {}, bySlug = {}, tmap = {};
+      (db.products || []).forEach(function (p) { tslugs[p.slug] = 1; });
+      (db.categories || []).forEach(function (c) { bySlug[c.slug] = c.id; });
+      (seed.categories || []).forEach(function (c) { if (bySlug[c.slug]) tmap[c.id] = bySlug[c.slug]; });
+      // they go first in Trouser (Rafat), in seed order, before the trousers the store already has
+      var tnew = (seed.products || []).filter(function (p) {
+        return ["rising-sight-trouser-black", "rising-sight-trouser-white", "baggy-trouser-white", "velocity-baggy-trouser-black", "claw-baggy-trouser-black"].indexOf(p.slug) > -1 && !tslugs[p.slug];
+      }).map(function (p) {
+        var np = clone(p);
+        np.categoryIds = np.categoryIds.map(function (id) { return tmap[id]; }).filter(Boolean);
+        np.createdAt = np.updatedAt = Date.now();
+        return np;
+      });
+      var tcat = bySlug.trouser;
+      var tat = tcat ? db.products.map(function (x) { return (x.categoryIds || []).indexOf(tcat) > -1; }).indexOf(true) : -1;
+      if (tat < 0) tat = db.products.length;
+      Array.prototype.splice.apply(db.products, [tat, 0].concat(tnew));
+      renumberSkus(db);
+      done.push("trousers-26");
+      changed = true;
+    }
+    // Black and Charcoal trouser photos re-cropped to show only the trouser (Rafat, 2026-12-21).
+    // Only photo paths that still point at the old files are swapped; uploads are left alone.
+    if (done.indexOf("trouser-crops") < 0) {
+      (db.products || []).forEach(function (p) {
+        p.images = (p.images || []).map(function (src) {
+          return String(src).replace(/^(assets\/img\/products\/baggy-trouser-(?:black|charcoal))-(\d)\.webp$/, "$1-c-$2.webp");
+        });
+      });
+      done.push("trouser-crops");
+      changed = true;
+    }
+    // Try the Look (Rafat, 2026-12-21): two summer tee looks out, two Knight Slayer hoodie looks in,
+    // and the looks reordered so the same design never sits next to itself. Looks are matched by
+    // their first product; any look the store added itself keeps its place at the end.
+    if (done.indexOf("trylook-ks") < 0) {
+      var tl = ((db.pages || {}).home || {}).tryLook, sl = ((((seed || {}).pages || {}).home || {}).tryLook || {}).looks || [];
+      if (tl && Array.isArray(tl.looks)) {
+        var key = function (l) { return String(l.products || "").split(",")[0].trim(); };
+        var drop = ["starlight-oversized-t-shirt-black", "oversized-t-shirt-fearless-black"];
+        tl.looks = tl.looks.filter(function (l) { return drop.indexOf(key(l)) < 0; });
+        sl.forEach(function (l) {
+          if (/look-2[01]\.webp$/.test(l.image) && !tl.looks.some(function (x) { return key(x) === key(l); })) tl.looks.push(clone(l));
+        });
+        var rank = sl.map(key);
+        var pos = function (l) { var i = rank.indexOf(key(l)); return i < 0 ? 1e3 : i; };
+        tl.looks = tl.looks.map(function (l, i) { return { l: l, i: i }; })
+          .sort(function (a, b) { return pos(a.l) - pos(b.l) || a.i - b.i; }).map(function (x) { return x.l; });
+      }
+      done.push("trylook-ks");
+      changed = true;
+    }
+    // RVCHL Dual Strike sweatshirt (Rafat, 2026-12-21): added first in Sweat shirt, and its back photo
+    // takes the Stride Out tee's place in Try the Look (right after the Paradox look).
+    if (done.indexOf("sweat-26") < 0) {
+      var sslug = "rvchl-dual-strike-oversized-sweatshirt-black", sp = (seed.products || []).filter(function (p) { return p.slug === sslug; })[0];
+      if (sp && !(db.products || []).some(function (p) { return p.slug === sslug; })) {
+        var sBy = {}, sMap = {};
+        (db.categories || []).forEach(function (c) { sBy[c.slug] = c.id; });
+        (seed.categories || []).forEach(function (c) { if (sBy[c.slug]) sMap[c.id] = sBy[c.slug]; });
+        var snp = clone(sp);
+        snp.categoryIds = snp.categoryIds.map(function (id) { return sMap[id]; }).filter(Boolean);
+        snp.createdAt = snp.updatedAt = Date.now();
+        var scat = sBy["sweat-shirt"], sat = scat ? db.products.map(function (x) { return (x.categoryIds || []).indexOf(scat) > -1; }).indexOf(true) : -1;
+        db.products.splice(sat < 0 ? db.products.length : sat, 0, snp);
+        renumberSkus(db);
+      }
+      var stl = ((db.pages || {}).home || {}).tryLook, slook = (((((seed || {}).pages || {}).home || {}).tryLook || {}).looks || []).filter(function (l) { return /look-22\.webp$/.test(l.image); })[0];
+      if (stl && Array.isArray(stl.looks) && slook) {
+        var skey = function (l) { return String(l.products || "").split(",")[0].trim(); };
+        var before = stl.looks.length;
+        stl.looks = stl.looks.filter(function (l) { return skey(l) !== "stride-out-oversized-t-shirt-blue"; });
+        if (stl.looks.length === before && !stl.looks.some(function (l) { return skey(l) === sslug; })) {
+          // no Stride Out look here: the last summer tee look makes room instead
+          var tee = (db.categories || []).filter(function (c) { return c.slug === "t-shirt"; })[0], tees = {};
+          (db.products || []).forEach(function (p) { if (tee && (p.categoryIds || []).indexOf(tee.id) > -1) tees[p.slug] = 1; });
+          for (var li = stl.looks.length - 1; li >= 0; li--) if (tees[skey(stl.looks[li])]) { stl.looks.splice(li, 1); break; }
+        }
+        if (!stl.looks.some(function (l) { return skey(l) === sslug; })) {
+          var at = stl.looks.map(skey).indexOf("paradox-oversized-t-shirt-cream");
+          stl.looks.splice(at < 0 ? stl.looks.length : at + 1, 0, clone(slook));
+        }
+      }
+      done.push("sweat-26");
+      changed = true;
+    }
+    // Search text (2026-12-21): every category gets a search title and a short paragraph where the store
+    // has none yet, and the home title/description move from the old default to one with the words people
+    // search for. Anything the owner wrote in Admin is kept.
+    if (done.indexOf("seo-2") < 0) {
+      var seedCats = {};
+      (seed.categories || []).forEach(function (c) { seedCats[c.slug] = c; });
+      (db.categories || []).forEach(function (c) {
+        var sc = seedCats[c.slug];
+        if (!sc) return;
+        if (!c.seoTitle && sc.seoTitle) c.seoTitle = sc.seoTitle;
+        if (!c.seoText && sc.seoText) c.seoText = sc.seoText;
+      });
+      var seoS = (db.settings || {}).seo, seoNew = ((seed.settings || {}).seo) || {};
+      if (seoS && seoNew.title) {
+        if (!seoS.title || seoS.title === "Ravelle – A Life Style Brand") seoS.title = seoNew.title;
+        if (!seoS.description || seoS.description === "Heavyweight oversized tees, acid washes and baggy fits from Dhaka. Designed for presence, not attention.") seoS.description = seoNew.description;
+      }
+      done.push("seo-2");
+      changed = true;
+    }
+    // Winter on the home page (2026-12-21): the Men categories list Jacket, Sweat shirt and Hoodie first, as the
+    // Men menu does (Rafat), and the sale poster stops saying "hot summer". Owner-written poster text is kept.
+    if (done.indexOf("winter-home") < 0) {
+      var wOrder = ["jacket", "sweat-shirt", "hoodie", "t-shirt", "polo", "half-shirt", "full-shirt", "trouser", "denim-pant"];
+      var wMen = (db.categories || []).filter(function (c) { return c.slug === "men"; })[0];
+      if (wMen) {
+        var wKids = (db.categories || []).filter(function (c) { return c.parentId === wMen.id; })
+          .sort(function (a, b) { var x = wOrder.indexOf(a.slug), y = wOrder.indexOf(b.slug); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || (a.order || 0) - (b.order || 0); });
+        wKids.forEach(function (c, i) { c.order = i + 1; });
+      }
+      var wp = ((db.pages || {}).home || {}).poster;
+      if (wp) {
+        if (wp.title === "Raining offers\nfor hot summer") wp.title = "Winter deals\non every fit";
+        if (wp.marqueeTop === "RAINING OFFERS FOR HOT SUMMER") wp.marqueeTop = "WINTER DEALS ON EVERY FIT";
+      }
+      done.push("winter-home");
       changed = true;
     }
     return changed;
