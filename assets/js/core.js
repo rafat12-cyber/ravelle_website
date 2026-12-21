@@ -244,7 +244,9 @@
   function siteCode(s) {
     var c = (s && s.code) || {};
     return { head: c.head || "", bodyEnd: c.bodyEnd || "", gaId: c.gaId || "", pixelId: c.pixelId || "", capiToken: c.capiToken || "", capiTest: c.capiTest || "", gaSecret: c.gaSecret || "",
-      catalogId: c.catalogId || "", catalogToken: c.catalogToken || "" };
+      catalogId: c.catalogId || "", catalogToken: c.catalogToken || "",
+      // When Meta hears "Purchase": "confirmed" waits until the order is confirmed (or paid online), so fake cash-on-delivery orders never count as sales
+      purchaseWhen: c.purchaseWhen === "placed" ? "placed" : "confirmed" };
   }
   // The tracking snippets that go in <head>: Google Analytics 4, Meta Pixel, then any custom code
   function headCode(s) {
@@ -262,7 +264,7 @@
       payments: publicPayments(s),
       chat: { enabled: !!(s.chat && s.chat.enabled), greeting: s.chat && s.chat.greeting, title: s.chat && s.chat.title },
       seo: s.seo, announcement: s.announcement || "", lowStock: s.lowStock,
-      layout: siteLayout(s), code: { head: headCode(s), bodyEnd: siteCode(s).bodyEnd, pixelId: siteCode(s).pixelId, gaId: siteCode(s).gaId }
+      layout: siteLayout(s), code: { head: headCode(s), bodyEnd: siteCode(s).bodyEnd, pixelId: siteCode(s).pixelId, gaId: siteCode(s).gaId, purchaseWhen: siteCode(s).purchaseWhen }
     };
   }
 
@@ -280,7 +282,10 @@
     var newId = function (prefix) { return prefix + "_" + host.random(6); };
 
     function emit(db, event, data) {
-      if (host.emit) host.emit(event, clone(data), db);
+      if (!host.emit) return;
+      var out = clone(data);
+      if (out && out.metaCtx) delete out.metaCtx; // the shopper's IP and browser stay on this server
+      host.emit(event, out, db);
     }
 
     function settings(db) { return db.settings; }
@@ -562,9 +567,11 @@
     var CAPI_NAMES = { page: "PageView", view: "ViewContent", cart: "AddToCart", checkout: "InitiateCheckout", search: "Search",
       wishlist: "AddToWishlist", category: "ViewCategory", payment: "AddPaymentInfo", lead: "Lead", contact: "Contact" };
     function hashed(v) { v = String(v || "").trim().toLowerCase(); return v ? sha256(v) : undefined; }
-    function capi(c, name, eventId, custom, person) {
+    // ctx (optional) = the shopper's browser details saved with an order, for events sent later than the visit itself
+    function capi(c, name, eventId, custom, person, ctx) {
       var code = siteCode(c.db.settings), req = c.req || {}, h = req.headers || {}, m = (c.body && c.body.meta) || c.body || {};
-      if (!host.metaEvent || !code.pixelId || !code.capiToken || !eventId) return;
+      if (!host.metaEvent || !code.pixelId || !code.capiToken || !eventId) return false;
+      if (ctx) { req = { ip: ctx.ip }; h = { "user-agent": ctx.ua }; m = ctx; }
       person = person || {};
       var phone = person.phone ? "88" + normPhone(person.phone) : "";
       var names = String(person.name || "").trim().split(/\s+/);
@@ -582,6 +589,30 @@
         event: { event_name: name, event_time: Math.floor(now() / 1000), event_id: String(eventId).slice(0, 80), action_source: "website",
           event_source_url: str(m.url, 500) || undefined, user_data: user, custom_data: custom || undefined }
       });
+      return true;
+    }
+    // The shopper's browser details, kept on the order so a Purchase sent days later still matches the ad click
+    function orderMetaCtx(c) {
+      var req = c.req || {}, h = req.headers || {}, m = (c.body && c.body.meta) || {};
+      return { ip: str(req.ip, 60), ua: str(h["user-agent"], 400), fbp: str(m.fbp, 120), fbc: str(m.fbc, 300), url: str(m.url, 500), sid: str(m.sid, 40) };
+    }
+    function purchaseData(db, o) {
+      return { content_ids: o.items.map(function (it) { return baseSku(db, it); }), content_type: "product", num_items: o.items.reduce(function (n, it) { return n + it.qty; }, 0), currency: "BDT", value: o.total, delivery_category: "home_delivery",
+        contents: o.items.map(function (it) { return { id: baseSku(db, it), quantity: it.qty, item_price: it.price }; }), order_id: o.number };
+    }
+    // "Confirmed" mode: Meta hears Purchase once, when a person (or the courier, or an online payment) confirms the order is real.
+    // Cancelled or fake orders never become a Purchase, so Meta's ads learn from real buyers only.
+    var REAL_STATUSES = ["confirmed", "processing", "shipped", "delivered", "partial_return"];
+    function metaPurchase(c, o) {
+      var code = siteCode(c.db.settings);
+      // Orders placed before this change have no metaCtx: Meta already got their Purchase at checkout
+      if (code.purchaseWhen !== "confirmed" || o.metaPurchaseAt || !o.metaCtx || REAL_STATUSES.indexOf(o.status) < 0) return;
+      // Meta refuses website events older than 7 days
+      if (now() - o.createdAt > 7 * 864e5) return;
+      if (capi(c, "Purchase", o.number, purchaseData(c.db, o), o.customer, o.metaCtx || {})) {
+        o.metaPurchaseAt = now();
+        o.history.push({ at: now(), status: o.status, note: "Purchase sent to Meta (Conversions API)", internal: true });
+      }
     }
     // Google Analytics 4 Measurement Protocol: the server reports purchases and refunds itself, so sales
     // still reach GA when an ad blocker stops the browser tag. GA drops a purchase it already has (same transaction_id).
@@ -1096,10 +1127,14 @@
       acoreSync(c, order);
       cartsOrdered(db, order, str(b.cartId, 40));
       invoiceEmail(db, order);
-      capi(c, "Purchase", order.number, {
-        content_ids: order.items.map(function (it) { return baseSku(db, it); }), content_type: "product", num_items: order.items.reduce(function (n, it) { return n + it.qty; }, 0), currency: "BDT", value: order.total, delivery_category: "home_delivery",
-        contents: order.items.map(function (it) { return { id: baseSku(db, it), quantity: it.qty, item_price: it.price }; }), order_id: order.number
-      }, order.customer);
+      order.metaCtx = orderMetaCtx(c);
+      if (siteCode(db.settings).purchaseWhen === "placed") {
+        if (capi(c, "Purchase", order.number, purchaseData(db, order), order.customer)) order.metaPurchaseAt = now();
+      } else {
+        // Not a sale yet: Meta hears "OrderPlaced" now and "Purchase" once the order is confirmed
+        capi(c, "OrderPlaced", "op." + order.number, purchaseData(db, order), order.customer);
+        metaPurchase(c, order);
+      }
       return { order: publicOrder(order) };
     }, { status: 201 });
 
@@ -2043,6 +2078,7 @@
         o.returns.forEach(function (r) { if (!o.restocked) moveStock(db, r, -r.qty); });
         o.returns = []; o.returnedValue = 0;
       }
+      metaPurchase(c, o);
       return true;
     }
 
@@ -2273,6 +2309,7 @@
       if (paid && o.status === "pending") o.status = "confirmed";
       if (!paid && o.status === "pending") { o.status = "cancelled"; if (!o.restocked) restock(c.db, o); }
       o.history.push({ at: now(), status: o.status, note: paid ? "Paid online · " + o.paymentRef : "Online payment " + str(c.body.status, 20), public: paid ? "Payment received" : "Payment didn't go through", by: str(c.body.by, 30) || "SSLCOMMERZ" });
+      if (paid) metaPurchase(c, o);
       emit(c.db, "order.updated", o);
       acoreSync(c, o);
       return { order: o };
@@ -2690,6 +2727,7 @@
         if (bc.gaSecret) code.gaSecret = String(bc.gaSecret).trim().slice(0, 200);
         if (bc.gaSecretClear) code.gaSecret = "";
         if (bc.capiTest !== undefined) code.capiTest = str(bc.capiTest, 30);
+        if (bc.purchaseWhen !== undefined) code.purchaseWhen = bc.purchaseWhen === "placed" ? "placed" : "confirmed";
         // Meta catalog: product changes are pushed to it the moment they're saved
         if (bc.catalogId !== undefined) { code.catalogId = String(bc.catalogId || "").trim(); if (code.catalogId && !/^\d{6,25}$/.test(code.catalogId)) fail(400, "The catalog ID is a number. Commerce Manager › Settings › Catalog details."); }
         if (bc.catalogToken) code.catalogToken = String(bc.catalogToken).trim().slice(0, 600);
