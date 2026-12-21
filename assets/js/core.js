@@ -597,7 +597,7 @@
       return { ip: str(req.ip, 60), ua: str(h["user-agent"], 400), fbp: str(m.fbp, 120), fbc: str(m.fbc, 300), url: str(m.url, 500), sid: str(m.sid, 40) };
     }
     function purchaseData(db, o) {
-      return { content_ids: o.items.map(function (it) { return baseSku(db, it); }), content_type: "product", num_items: o.items.reduce(function (n, it) { return n + it.qty; }, 0), currency: "BDT", value: o.total, delivery_category: "home_delivery",
+      return { content_ids: o.items.map(function (it) { return baseSku(db, it); }), content_type: "product_group", num_items: o.items.reduce(function (n, it) { return n + it.qty; }, 0), currency: "BDT", value: o.total, delivery_category: "home_delivery",
         contents: o.items.map(function (it) { return { id: baseSku(db, it), quantity: it.qty, item_price: it.price }; }), order_id: o.number };
     }
     // "Confirmed" mode: Meta hears Purchase once, when a person (or the courier, or an online payment) confirms the order is real.
@@ -669,17 +669,17 @@
       var findCategory = function (id) { return c.db.categories.filter(function (x) { return x.id === id; })[0]; };
       if (p) {
         var q = t === "cart" ? Math.max(1, int(b.qty, 1)) : 1;
-        custom = { content_ids: [p.sku], content_name: p.name, content_category: catName(p), content_type: "product",
+        custom = { content_ids: [p.sku], content_name: p.name, content_category: catName(p), content_type: "product_group",
           contents: [{ id: p.sku, quantity: q, item_price: p.price }], currency: "BDT", value: p.price * q };
       }
       if (t === "checkout" || t === "payment") {
         var items = (Array.isArray(b.items) ? b.items : []).slice(0, 50).map(function (l) { var x = findProduct(c.db, str(l.productId, 40)); return x ? { id: x.sku, quantity: Math.max(1, int(l.qty, 1)), item_price: x.price } : null; }).filter(Boolean);
-        custom = { content_ids: items.map(function (x) { return x.id; }), contents: items, content_type: "product", currency: "BDT",
+        custom = { content_ids: items.map(function (x) { return x.id; }), contents: items, content_type: "product_group", currency: "BDT",
           num_items: items.reduce(function (s, x) { return s + x.quantity; }, 0), value: items.reduce(function (s, x) { return s + x.item_price * x.quantity; }, 0) };
         if (t === "payment") custom.payment_method = str(b.method, 40);
       }
-      if (t === "search") custom = { search_string: str(b.q, 60), content_type: "product", content_ids: (Array.isArray(b.ids) ? b.ids : []).slice(0, 10).map(function (x) { return str(x, 40); }) };
-      if (t === "category") custom = { content_category: str(b.name, 80), content_type: "product", content_ids: (Array.isArray(b.ids) ? b.ids : []).slice(0, 20).map(function (x) { return str(x, 40); }) };
+      if (t === "search") custom = { search_string: str(b.q, 60), content_type: "product_group", content_ids: (Array.isArray(b.ids) ? b.ids : []).slice(0, 10).map(function (x) { return str(x, 40); }) };
+      if (t === "category") custom = { content_category: str(b.name, 80), content_type: "product_group", content_ids: (Array.isArray(b.ids) ? b.ids : []).slice(0, 20).map(function (x) { return str(x, 40); }) };
       if (t === "lead") custom = { content_name: str(b.topic, 80), content_category: "email signup" };
       if (t === "contact") custom = { content_name: str(b.method, 40) };
       var cu = b.cu && typeof b.cu === "object" ? { name: str(b.cu.name, 80), phone: isPhone(b.cu.phone || "") ? str(b.cu.phone, 20) : "", email: str(b.cu.email, 120), city: str(b.cu.city, 60) } : {};
@@ -1743,7 +1743,7 @@
       if (!p) fail(404, "Product not found.");
       db.products = db.products.filter(function (x) { return x !== p; });
       toTrash(c, "product", p, p.name);
-      emit(db, "product.deleted", { id: p.id, sku: p.sku, name: p.name });
+      emit(db, "product.deleted", { id: p.id, sku: p.sku, name: p.name, oldSku: p.oldSku, variants: (p.variants || []).map(function (v) { return { sku: v.sku, oldSku: v.oldSku, options: v.options }; }) });
       return { ok: true, trash: true };
     });
     route("POST", "/api/products/:id/duplicate", "products", function (c) {
@@ -3067,7 +3067,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email", "no-tee-looks"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3386,6 +3386,18 @@
       var se = (db.settings || {}).store;
       if (se && (!se.email || se.email === "hello@ravellebd.com")) se.email = "ravelleclothingbd@gmail.com";
       done.push("store-email");
+      changed = true;
+    }
+    // Try the Look (Rafat 2026-12-21): the three summer T-shirt + trouser looks (Paradox, RVCHL Blue, Fearless Blue)
+    // come off; every other look stays as it is.
+    if (done.indexOf("no-tee-looks") < 0) {
+      var tl = ((db.pages || {}).home || {}).tryLook;
+      if (tl && tl.looks) {
+        var teeFirst = ["paradox-oversized-t-shirt-cream", "rvchl-oversized-t-shirt-ocean-blue", "fearless-oversized-t-shirt-ocean-blue"];
+        tl.looks = tl.looks.filter(function (l) { return teeFirst.indexOf(String(l.products || "").split(",")[0].trim()) < 0; });
+        if (/^Eleven looks, /.test(tl.sub || "")) tl.sub = tl.sub.replace(/^Eleven looks, /, "Eight looks, ");
+      }
+      done.push("no-tee-looks");
       changed = true;
     }
     return changed;

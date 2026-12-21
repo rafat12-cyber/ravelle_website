@@ -364,20 +364,30 @@ function robots(base) {
 }
 
 // --- Product feeds -----------------------------------------------------------------------------
-// One row per product (one colour). The id is the product SKU, the same id the Meta Pixel and GA4
-// send with every view, add to bag and purchase, so catalog ads can show people what they looked at.
+// One row per size. The row id is the size SKU (RVL-01-0001-M) and item_group_id is the product SKU,
+// so Meta and Google show each product (one colour) as one item with its sizes as variants. Products
+// are never grouped by design name: a Fearless hoodie and a Fearless tee are separate products.
+// The Pixel and GA4 send the product SKU with content_type "product_group", which matches item_group_id.
 function feedRows(db, base) {
-  var name = storeName(db), zones = (((db.settings || {}).shipping || {}).zones || []);
-  return published(db).filter(function (p) { return p.sku && p.price > 0 && (p.images || []).length; }).map(function (p) {
+  var name = storeName(db), zones = (((db.settings || {}).shipping || {}).zones || []), rows = [];
+  published(db).filter(function (p) { return p.sku && p.price > 0 && (p.images || []).length; }).forEach(function (p) {
     var cat = mainCat(db, p), sale = offOf(p) > 0;
-    return {
-      id: p.sku, group: p.line || "", title: clip(p.name, 150), description: clip(p.description || p.name, 4900), link: productUrl(base, p),
+    var row = {
+      id: p.sku, group: p.sku, title: clip(p.name, 150), description: clip(p.description || p.name, 4900), link: productUrl(base, p),
       image: abs(base, p.images[0]), images: p.images.slice(1, 10).map(function (i) { return abs(base, i); }).filter(Boolean),
       available: inStock(p), price: sale ? p.comparePrice : p.price, salePrice: sale ? p.price : 0, brand: name,
       googleCategory: googleCategory(db, p), productType: cat ? catPath(db, cat).map(function (c) { return c.name; }).join(" > ") : "",
-      color: p.color || "", gender: gender(db, p), sizes: sizesOf(p), zones: zones, isNew: !!p.isNew, stock: stockOf(p)
+      color: p.color || "", gender: gender(db, p), size: "", zones: zones, isNew: !!p.isNew, stock: stockOf(p), productId: p.id
     };
+    var sized = (p.variants || []).filter(function (v) { return v.options && (v.options.Size || v.options.size); });
+    if (!sized.length) return rows.push(row);
+    sized.forEach(function (v) {
+      var size = v.options.Size || v.options.size, stock = p.trackStock ? Math.max(0, parseInt(v.stock, 10) || 0) : null;
+      rows.push(Object.assign({}, row, { id: v.sku || p.sku + "-" + size, size: size, link: row.link + "?size=" + encodeURIComponent(size),
+        stock: stock, available: stock === null || stock > 0 }));
+    });
   });
+  return rows;
 }
 function googleFeed(db, base) {
   var x = function (tag, v) { return v === "" || v == null ? "" : "<g:" + tag + ">" + esc(v) + "</g:" + tag + ">"; };
@@ -386,7 +396,7 @@ function googleFeed(db, base) {
       x("image_link", r.image) + r.images.map(function (i) { return x("additional_image_link", i); }).join("") +
       x("availability", r.available ? "in_stock" : "out_of_stock") + x("price", r.price.toFixed(2) + " BDT") + (r.salePrice ? x("sale_price", r.salePrice.toFixed(2) + " BDT") : "") +
       x("brand", r.brand) + x("condition", "new") + x("identifier_exists", "no") + x("google_product_category", r.googleCategory) + x("product_type", r.productType) +
-      x("item_group_id", r.group) + x("color", r.color) + x("gender", r.gender) + x("age_group", "adult") + (r.sizes.length ? x("size", r.sizes.join("/")) : "") +
+      x("item_group_id", r.group) + x("color", r.color) + x("gender", r.gender) + x("age_group", "adult") + x("size", r.size) +
       r.zones.map(function (z) { return "<g:shipping>" + x("country", "BD") + x("service", z.name) + x("price", (Number(z.fee) || 0).toFixed(2) + " BDT") + "</g:shipping>"; }).join("") +
       (r.isNew ? x("custom_label_0", "new in") : "") + (r.salePrice ? x("custom_label_1", "on sale") : "") + "</item>";
   });
@@ -399,30 +409,35 @@ function metaFeed(db, base) {
     "google_product_category", "product_type", "item_group_id", "color", "gender", "age_group", "size", "quantity_to_sell_on_facebook", "custom_label_0", "custom_label_1"];
   var rows = feedRows(db, base).map(function (r) {
     return [r.id, r.title, r.description, r.available ? "in stock" : "out of stock", "new", r.price.toFixed(2) + " BDT", r.salePrice ? r.salePrice.toFixed(2) + " BDT" : "",
-      r.link, r.image, r.images.join(","), r.brand, r.googleCategory, r.productType, r.group, r.color, r.gender, "adult", r.sizes.join("/"),
+      r.link, r.image, r.images.join(","), r.brand, r.googleCategory, r.productType, r.group, r.color, r.gender, "adult", r.size,
       r.stock === null ? "" : r.stock, r.isNew ? "new in" : "", r.salePrice ? "on sale" : ""].map(csvCell).join(",");
   });
   return [head.join(",")].concat(rows).join("\n") + "\n";
 }
 
-// One product as a Meta catalog item (the same fields as the feed), for the instant catalog updates
-function metaItem(db, base, p) {
-  var r = feedRows(db, base).filter(function (x) { return x.id === p.sku; })[0];
-  if (!r) return null;
-  var d = { id: r.id, title: r.title, description: r.description, availability: r.available ? "in stock" : "out of stock", condition: "new",
-    price: r.price.toFixed(2) + " BDT", link: r.link, image_link: r.image, brand: r.brand, google_product_category: r.googleCategory,
-    gender: r.gender, age_group: "adult" };
-  if (r.salePrice) d.sale_price = r.salePrice.toFixed(2) + " BDT";
-  if (r.images.length) d.additional_image_link = r.images.join(",");
-  if (r.productType) d.product_type = r.productType;
-  if (r.group) d.item_group_id = r.group;
-  if (r.color) d.color = r.color;
-  if (r.sizes.length) d.size = r.sizes.join("/");
-  if (r.stock !== null) d.quantity_to_sell_on_facebook = r.stock;
-  // Labels for product sets in Commerce Manager ("New in", "On sale"); empty clears an old label
-  d.custom_label_0 = r.isNew ? "new in" : "";
-  d.custom_label_1 = r.salePrice ? "on sale" : "";
-  return d;
+// One product as Meta catalog items (one per size, the same fields as the feed), for the instant catalog updates
+function metaItems(db, base, p) {
+  return feedRows(db, base).filter(function (x) { return x.productId === p.id; }).map(function (r) {
+    var d = { id: r.id, item_group_id: r.group, title: r.title, description: r.description, availability: r.available ? "in stock" : "out of stock", condition: "new",
+      price: r.price.toFixed(2) + " BDT", link: r.link, image_link: r.image, brand: r.brand, google_product_category: r.googleCategory,
+      gender: r.gender, age_group: "adult" };
+    if (r.salePrice) d.sale_price = r.salePrice.toFixed(2) + " BDT";
+    if (r.images.length) d.additional_image_link = r.images.join(",");
+    if (r.productType) d.product_type = r.productType;
+    if (r.color) d.color = r.color;
+    if (r.size) d.size = r.size;
+    if (r.stock !== null) d.quantity_to_sell_on_facebook = r.stock;
+    // Labels for product sets in Commerce Manager ("New in", "On sale"); empty clears an old label
+    d.custom_label_0 = r.isNew ? "new in" : "";
+    d.custom_label_1 = r.salePrice ? "on sale" : "";
+    return d;
+  });
+}
+// Every catalog id a product has had: its size SKUs, its product SKU (the old one-row-per-product id) and old SKUs
+function catalogIds(p) {
+  var ids = [p.sku, p.oldSku];
+  (p.variants || []).forEach(function (v) { var size = v.options && (v.options.Size || v.options.size); ids.push(v.sku, v.oldSku, size && p.sku ? p.sku + "-" + size : ""); });
+  return ids.filter(function (x, i) { return x && ids.indexOf(x) === i; });
 }
 function catalogProducts(db) { return published(db).filter(function (p) { return p.sku && p.price > 0 && (p.images || []).length; }); }
 
@@ -436,4 +451,4 @@ function announce(html, settings) {
   return html.replace('<p class="announce mono" id="announce" hidden></p>', '<p class="announce mono" id="announce"' + (style ? ' style="' + esc(style) + '"' : "") + ">" + esc(text) + "</p>");
 }
 
-module.exports = { heroFirst: heroFirst, announce: announce, metaItem: metaItem, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };
+module.exports = { heroFirst: heroFirst, announce: announce, metaItems: metaItems, catalogIds: catalogIds, catalogProducts: catalogProducts, resolve: resolve, render: render, sitemap: sitemap, robots: robots, googleFeed: googleFeed, metaFeed: metaFeed };

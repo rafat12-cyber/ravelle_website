@@ -105,10 +105,17 @@ async function main() {
   r = await call("GET", "/robots.txt");
   assert.ok(r.body.indexOf("Sitemap: https://shop.example/sitemap.xml") > -1);
   r = await call("GET", "/feeds/google.xml");
-  assert.ok(r.body.indexOf("<g:id>" + tee.sku + "</g:id>") > -1 && r.body.indexOf("<g:sale_price>" + tee.price + ".00 BDT</g:sale_price>") > -1, "Google feed");
+  var teeM = tee.variants.filter(function (v) { return v.options.Size === "M"; })[0];
+  assert.ok(r.body.indexOf("<g:id>" + teeM.sku + "</g:id>") > -1 && r.body.indexOf("<g:item_group_id>" + tee.sku + "</g:item_group_id>") > -1 && r.body.indexOf("<g:size>M</g:size>") > -1 &&
+    r.body.indexOf("<g:sale_price>" + tee.price + ".00 BDT</g:sale_price>") > -1, "Google feed: one item per size, grouped by product SKU");
+  assert.ok(r.body.indexOf("<g:id>" + tee.sku + "</g:id>") < 0, "no product-level row for a sized product");
   r = await call("GET", "/feeds/meta.csv");
   assert.equal(r.body.split("\n")[0].split(",")[0], "id");
-  assert.ok(r.body.indexOf(tee.sku + ",") > -1, "Meta feed");
+  var metaRow = r.body.split("\n").filter(function (l) { return l.indexOf(teeM.sku + ",") === 0; })[0];
+  assert.ok(metaRow && metaRow.indexOf("," + tee.sku + ",") > -1 && /,M,/.test(metaRow), "Meta feed: size row with the product SKU as item_group_id");
+  var groups = {};
+  r.body.split("\n").slice(1).filter(Boolean).forEach(function (l) { var c = l.split(","); groups[c[0]] = 1; });
+  assert.ok(Object.keys(groups).length > 0);
   r = await call("GET", "/assets/js/store.js", null, null, { "Accept-Encoding": "gzip" });
   assert.equal(r.headers["content-encoding"], "gzip", "JS is compressed");
   r = await call("GET", "/api/store", null, null, { "Accept-Encoding": "gzip" });
@@ -198,17 +205,19 @@ async function main() {
   var up = graphCalls.filter(function (c) { return /\/998877665544\/items_batch$/.test(c.url); })[0];
   assert.ok(up, "product change sent to the catalog");
   assert.equal(up.body.access_token, "EAAtest");
-  var item = up.body.requests.filter(function (x) { return x.data.id === tee2.sku; })[0];
-  assert.ok(item && item.method === "UPDATE" && item.data.sale_price === "777.00 BDT" && item.data.link === "https://shop.example/product/" + tee2.slug, "the item has the new price and link");
+  var item = up.body.requests.filter(function (x) { return x.method === "UPDATE" && x.data.item_group_id === tee2.sku && x.data.size === "M"; })[0];
+  assert.ok(item && item.method === "UPDATE" && item.data.sale_price === "777.00 BDT" && item.data.link === "https://shop.example/product/" + tee2.slug + "?size=M", "the item has the new price and link");
   graphCalls = [];
   await call("DELETE", "/api/products/" + tee2.id, null, token);
   await wait(3600);
-  assert.ok(graphCalls.some(function (c) { return c.body.requests.some(function (x) { return x.method === "DELETE" && x.data.id === tee2.sku; }); }), "deleted product removed from the catalog");
+  assert.ok(graphCalls.some(function (c) { return c.body.requests.some(function (x) { return x.method === "DELETE" && x.data.id === tee2.variants[0].sku; }); }), "deleted product removed from the catalog");
   graphCalls = [];
   r = await call("POST", "/api/catalog/sync", {}, token);
   assert.ok(r.body.sent > 30, "send all");
   await wait(500);
-  assert.equal(graphCalls[0].body.requests.length, r.body.sent);
+  var sentReq = graphCalls.reduce(function (a, c) { return a.concat(c.body.requests); }, []);
+  assert.ok(sentReq.filter(function (x) { return x.method === "UPDATE"; }).length >= r.body.sent * 2, "one item per size");
+  assert.ok(sentReq.some(function (x) { return x.method === "DELETE" && x.data.id === tee.sku; }), "the old one-row-per-product item is removed");
   console.log("✓ Meta catalog: edits and deletes pushed within seconds, send-all works");
 
   // --- Conversions API: Purchase only once an order is confirmed (fake COD orders never count) -------
@@ -284,7 +293,7 @@ async function main() {
   r = await call("POST", "/api/products/bulk", { updates: [{ id: tee.id, price: 500 }] });
   assert.equal(r.status, 401);
   await wait(3600);
-  assert.ok(graphCalls.some(function (c) { return c.body.requests.some(function (x) { return x.data.id === tee.sku && x.data.sale_price === "990.00 BDT"; }); }), "bulk changes reach the Meta catalog");
+  assert.ok(graphCalls.some(function (c) { return c.body.requests.some(function (x) { return x.data.item_group_id === tee.sku && x.data.sale_price === "990.00 BDT"; }); }), "bulk changes reach the Meta catalog");
   console.log("✓ bulk edit: prices, sizes, status and categories in one save; all-or-nothing; synced to Meta");
   console.log("\nAll marketing checks passed.");
 }
