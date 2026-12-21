@@ -3367,6 +3367,20 @@
         ${kpi("Returned", taka(d.money.returnedValue), `<span class="kpi__delta">${int(d.money.returnedOrders)} orders came back</span>`)}
         ${kpi("Discounts given", taka(d.money.discounts), `<span class="kpi__delta">On orders in this period</span>`)}
       </div>` : ""}
+      ${d.money && d.money.courier ? (() => { const c = d.money.courier; return `<div class="card" style="margin-top:12px" id="courierPay"><div class="card__head"><div><h2 class="h2">Courier payments</h2><p class="muted small">All time. Cash the courier collected on delivered orders, what it has paid you, and what it still holds.</p></div></div>
+        <div class="kpis">
+          ${kpi("Collected on delivered orders", taka(c.collected), `<span class="kpi__delta">COD charge ${taka(c.charge)} (${d.money.codPct}%)</span>`)}
+          ${kpi("Withdrawn (paid to you)", taka(c.paidOut), `<span class="kpi__delta">${c.payouts.length} payment${c.payouts.length === 1 ? "" : "s"} from the courier</span>`)}
+          ${kpi("Pending with courier", taka(c.due), `<span class="kpi__delta">Delivered, not paid to you yet</span>`)}
+        </div>
+        ${c.payouts.length ? `<div class="table-wrap" style="margin-top:12px"><table class="t"><thead><tr><th>Date</th><th>Courier</th><th>Note</th><th class="right">Amount</th><th></th></tr></thead><tbody>${c.payouts.map((x) => `<tr><td class="nowrap">${esc(new Date(x.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</td><td>${esc(x.courier)}</td><td>${esc(x.note || "")}</td><td class="right num">${taka(x.amount)}</td><td class="right"><button class="btn btn--ghost btn--sm" type="button" data-unpay="${esc(x.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+        <form class="row row--4" id="payForm" style="margin-top:12px;align-items:end">
+          <label class="field"><span>Amount withdrawn (৳)</span><input class="input" name="amount" type="number" min="1" step="1" required></label>
+          <label class="field"><span>Date</span><input class="input" name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+          <label class="field"><span>Courier</span><input class="input" name="courier" value="Pathao"></label>
+          <label class="field"><span>Note</span><input class="input" name="note" placeholder="Optional"></label>
+          <button class="btn btn--dark" type="submit">Record withdrawal</button>
+        </form></div>`; })() : ""}
       <div class="cols cols--even" style="margin-top:18px">
         <div class="card"><div class="card__head"><h2 class="h2">Visitors ${per}</h2></div><div class="chart" id="aVis"></div></div>
         <div class="card"><div class="card__head"><h2 class="h2">Revenue ${per}</h2></div><div class="chart" id="aRev"></div></div>
@@ -3424,6 +3438,18 @@
         ${card("Top customers", table(["Customer", "Orders", "Spent"], d.customers.top.map((c) => [`${esc(c.name)}<br><small class="muted">${esc(c.phone)}</small>`, c.orders, taka(c.revenue)])))}
       </div>
       <div style="margin-top:18px">${card("Coupons", table(["Code", "Orders", "Discount given", "Revenue"], d.coupons.map((c) => [`<b class="mono">${esc(c.code)}</b>`, c.orders, taka(c.discount), taka(c.revenue)])))}</div>`;
+    const payForm = $("#payForm");
+    if (payForm) {
+      payForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const f = payForm;
+        try { await api("POST", "/api/payouts", { amount: f.amount.value, date: f.date.value, courier: f.courier.value, note: f.note.value }); toast("Withdrawal recorded"); viewAnalytics(); } catch (err) { fail(err); }
+      };
+      $("#courierPay").onclick = async (e) => {
+        const b = e.target.closest("[data-unpay]"); if (!b) return;
+        try { await api("DELETE", "/api/payouts/" + encodeURIComponent(b.dataset.unpay)); toast("Removed"); viewAnalytics(); } catch (err) { fail(err); }
+      };
+    }
     const rows = (key, fmt, unit) => series.map((s) => ({ label: lab(s.date), value: s[key], tip: `<b>${byWeek ? "Week of " : ""}${lab(s.date)}</b><br>${fmt(s[key])} ${unit}` }));
     chart($("#aVis"), series.map((s) => ({ label: lab(s.date), value: s.visits, tip: `<b>${byWeek ? "Week of " : ""}${lab(s.date)}</b><br>${int(s.visits)} visitors · ${int(s.newVisitors)} new` })), { label: "Visitors", type: "line" });
     chart($("#aRev"), series.map((s) => ({ label: lab(s.date), value: s.revenue, tip: `<b>${byWeek ? "Week of " : ""}${lab(s.date)}</b><br>${taka(s.revenue)} · ${s.orders} order${s.orders === 1 ? "" : "s"}` })), { label: "Revenue", format: taka, short: shortTaka });

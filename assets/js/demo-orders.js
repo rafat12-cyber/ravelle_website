@@ -144,6 +144,8 @@
       });
     });
     db.counters.order = num;
+    // The courier has paid out ৳1,23,550 of the delivered cash so far (Rafat); the rest is still pending with it
+    db.payouts = [{ id: "pay_demo_1", amount: 123550, date: Date.UTC(2026, 11, 19, 6), courier: "Pathao", note: "Courier payment", by: "Demo", createdAt: Date.UTC(2026, 11, 19, 6) }];
 
     // Today's prices and stock to match: the sale prices from the 16th, jackets and sweat shirts sold out,
     // a size or two of every hoodie sold out
