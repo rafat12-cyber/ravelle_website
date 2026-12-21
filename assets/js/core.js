@@ -3219,7 +3219,7 @@
     ["users", "sessions", "apiKeys", "webhooks", "webhookLog", "orders", "customers", "chats", "messages", "media", "coupons", "franchise", "carts", "emailLog", "subscribers", "blocked", "payouts"].forEach(function (k) { if (!db[k]) db[k] = []; });
     db.counters = db.counters || { order: 1000 };
     db.stats = db.stats || { days: {} };
-    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email", "no-tee-looks", "popup-off"];
+    db.upgrades = ["stores-franchise", "popup", "seo-text", "winter-jackets", "rvl-skus", "hoodies", "men-winter-first", "trousers-26", "trouser-crops", "trylook-ks", "sweat-26", "seo-2", "winter-home", "poster-street", "store-email", "no-tee-looks", "popup-off", "look-order"];
     ensureCatCodes(db);
     renumberSkus(db);
     return db;
@@ -3551,6 +3551,17 @@
         if (/^Eleven looks, /.test(tl.sub || "")) tl.sub = tl.sub.replace(/^Eleven looks, /, "Eight looks, ");
       }
       done.push("no-tee-looks");
+      changed = true;
+    }
+    // Try the Look order (Rafat 2026-12-21): no two looks of the same design or colour side by side, looping round too
+    if (done.indexOf("look-order") < 0) {
+      var tlo = ((db.pages || {}).home || {}).tryLook;
+      if (tlo && tlo.looks) {
+        var want = ["look-20", "look-18", "look-17", "look-15", "look-16", "look-19", "look-21", "look-22"];
+        var rank = function (l) { var m = String(l.image || "").match(/look-\d+/); var i = m ? want.indexOf(m[0]) : -1; return i < 0 ? 99 : i; };
+        tlo.looks = tlo.looks.map(function (l, i) { return { l: l, i: i }; }).sort(function (a, b) { return rank(a.l) - rank(b.l) || a.i - b.i; }).map(function (x) { return x.l; });
+      }
+      done.push("look-order");
       changed = true;
     }
     // Popup banner off (Rafat 2026-12-21), once at deploy. He can turn it back on in Admin › Popup banner.
