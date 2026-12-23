@@ -929,25 +929,51 @@ var sampleCache = null;
 function sampleState() {
   try { var j = JSON.parse(fs.readFileSync(SAMPLE_FILE, "utf8")); return j && j.on ? j : null; } catch (e) { return null; }
 }
-function sampleSet(base) {
-  if (sampleCache) return sampleCache;
+// The sample orders, customers and payout live in DATA_DIR/sample-db.json, apart from the real database.
+// They are made once; after that the owner can change them like real orders (status, items, notes...) and the
+// changes stay there while Sample data is Inactive, so they come back as they were when it is Active again.
+var SAMPLE_DB = path.join(DATA_DIR, "sample-db.json");
+function sampleMtime() { try { return fs.statSync(SAMPLE_DB).mtimeMs; } catch (e) { return 0; } }
+function sampleFinish(set, base) {
+  set.ids = {};
+  set.orders.forEach(function (o) { set.ids[o.id] = 1; set.ids[o.number] = 1; });
+  set.customers.forEach(function (c) { set.ids[c.id] = 1; });
+  (set.payouts || []).forEach(function (x) { set.ids[x.id] = 1; });
+  set.days = sampleVisits(set.orders, base);
+  set.mtime = sampleMtime();
+  return set;
+}
+function sampleSave(set) {
+  var out = JSON.stringify({ made: set.made || Date.now(), orders: set.orders, customers: set.customers, payouts: set.payouts || [] });
+  fs.writeFileSync(SAMPLE_DB + ".tmp", out);
+  fs.renameSync(SAMPLE_DB + ".tmp", SAMPLE_DB);
+}
+function sampleMake(base) {
   var tmp = { categories: base.categories, products: JSON.parse(JSON.stringify(base.products || [])), settings: base.settings,
     customers: [], orders: [], payouts: [], counters: { order: 1000 } };
   DemoOrders(tmp);
-  // Look like ordinary orders (Rafat: no sample marks); ids stay unique so nothing can be done to them
+  // Look like ordinary orders (Rafat: no sample marks), numbered RV8001 and up
   var idOf = function (kind, n) { return kind + "_" + crypto.createHash("sha1").update("ravelle-sample-" + kind + n).digest("hex").slice(0, 12); };
   var courier = function (x) { return String(x || "").replace(/Pathao/g, "Steadfast"); };
-  var ids = {}, custIds = {};
-  tmp.customers.forEach(function (c, i) { var id = idOf("cus", i); custIds[c.id] = id; c.id = id; ids[id] = 1; });
+  var custIds = {};
+  tmp.customers.forEach(function (c, i) { var id = idOf("cus", i); custIds[c.id] = id; c.id = id; });
   tmp.orders.forEach(function (o, i) {
-    o.id = idOf("ord", i); ids[o.id] = 1;
-    o.number = "RV" + (8000 + i + 1); ids[o.number] = 1;
+    o.id = idOf("ord", i);
+    o.number = "RV" + (8000 + i + 1);
     o.customerId = custIds[o.customerId] || o.customerId;
     delete o.demoSample;
     o.history.forEach(function (h) { h.note = courier(h.note); h.by = courier(h.by); });
   });
-  (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); ids[x.id] = 1; x.courier = courier(x.courier); x.by = "Rafat"; });
-  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [], ids: ids, days: sampleVisits(tmp.orders, base) };
+  (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); x.courier = courier(x.courier); x.by = "Rafat"; });
+  return { made: Date.now(), orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [] };
+}
+function sampleSet(base) {
+  var mt = sampleMtime();
+  if (sampleCache && sampleCache.mtime === mt && mt) return sampleCache;
+  var set = null;
+  if (mt) { try { set = JSON.parse(fs.readFileSync(SAMPLE_DB, "utf8")); } catch (e) { set = null; } }
+  if (!set || !Array.isArray(set.orders)) { set = sampleMake(base); if (set.orders.length) sampleSave(set); }
+  sampleCache = sampleFinish(set, base);
   return sampleCache;
 }
 // Visitors to go with the sample orders (Rafat, 2026-12-23): each day about 2.2-3.2% of visitors order, with
@@ -1032,6 +1058,37 @@ function mergeStats(real, add) {
   Object.keys(add).forEach(function (k) { out[k] = out[k] ? addUp(out[k], add[k]) : add[k]; });
   return Object.assign({}, real || {}, { days: out });
 }
+// Changes to sample orders run on a throwaway copy of the store with no email, courier, Pixel/GA, Acore or
+// webhooks, so they never reach anyone and never move real stock. Only the sample orders, customers and payout
+// that come out are kept (in sample-db.json).
+var noop = function () {};
+var sampleCore = null;
+function sampleEngine() {
+  return sampleCore = sampleCore || Core.create({ now: Date.now, random: random, hashPassword: hashPassword, emit: noop, metaEvent: noop, gaEvent: noop,
+    catalogSync: noop, acoreSend: noop, sendEmail: noop, orderSources: orderSources, publicUrl: PUBLIC_URL });
+}
+var SAMPLE_REFUSE = /\/(steadfast|pathao|acore)\b|\/courier/i;
+function sampleWrite(req) {
+  if (!staffToken(req)) return { status: 401, body: { error: "Sign in first." } };
+  var set = sampleSet(db), text = req.path + " " + JSON.stringify(req.body || {});
+  if (SAMPLE_REFUSE.test(req.path)) return { status: 400, body: { error: "Sample orders can't be sent to the courier." } };
+  // One action can't mix sample and real orders (they are kept in different places)
+  var tokens = text.match(/\b(ord|cus|pay)_[0-9a-z]+\b/gi) || [];
+  if (tokens.some(function (t) { return !set.ids[t] && (db.orders.some(function (o) { return o.id === t; }) || db.customers.some(function (c) { return c.id === t; }) || (db.payouts || []).some(function (x) { return x.id === t; })); }))
+    return { status: 400, body: { error: "Tick only sample orders or only real orders for one action." } };
+  var sb = JSON.parse(JSON.stringify(db));
+  sb.orders = JSON.parse(JSON.stringify(set.orders));
+  sb.customers = JSON.parse(JSON.stringify(set.customers));
+  sb.payouts = JSON.parse(JSON.stringify(set.payouts || []));
+  var out = sampleEngine().handle(req, sb);
+  if (out.status < 400 && out.body && (out.body.steadfast || out.body.pathao)) return { status: 400, body: { error: "Sample orders can't be sent to the courier." } };
+  if (out.status < 400) {
+    set.orders = sb.orders; set.customers = sb.customers; set.payouts = sb.payouts || [];
+    sampleSave(set);
+    sampleCache = sampleFinish(set, db);
+  }
+  return out;
+}
 // Does this change name a sample order, customer or payout? (they don't exist in the real data)
 function touchesSample(text) {
   var ids = sampleSet(db).ids, hits = String(text).match(/\b(ord|cus|pay)_[0-9a-f]{12}\b|\bRV8\d{3}\b/gi) || [];
@@ -1066,13 +1123,15 @@ function sampleApi(req, body) {
   if (req.method === "GET") return { status: 200, body: { on: !!st, since: st ? st.at : 0, by: st ? st.by : "", orders: st ? sampleSet(db).orders.length : 0 } };
   if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
   if (user.role !== "owner") return { status: 403, body: { error: "Only the store owner can turn sample data on or off." } };
+  if (body.reset && !body.on && !st) { try { fs.unlinkSync(SAMPLE_DB); } catch (e) {} sampleCache = null; return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } }; }
+  if (body.reset) { try { fs.unlinkSync(SAMPLE_DB); } catch (e) {} sampleCache = null; }
   if (body.on) {
-    sampleCache = null;
     var n = sampleSet(db).orders.length;
     if (!n) return { status: 400, body: { error: "No sample orders could be made: the store needs published hoodie and trouser products." } };
     fs.writeFileSync(SAMPLE_FILE, JSON.stringify({ on: true, at: Date.now(), by: user.name }));
     return { status: 200, body: { on: true, since: Date.now(), by: user.name, orders: n } };
   }
+  // Inactive: hidden, but sample-db.json (with the owner's changes) stays for next time
   try { fs.unlinkSync(SAMPLE_FILE); } catch (e) {}
   sampleCache = null;
   return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } };
@@ -1263,7 +1322,12 @@ function api(req, res, u, p) {
       try { so = withLock(function () { refreshDb(); return sampleApi(req, body); }); } catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
       return sendJson(res, so.status, so.body);
     }
-    if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) return sendJson(res, 400, { error: "This is sample data, so it can't be changed, sent to the courier or deleted. Set Settings \u203a Sample data to Inactive to remove it." });
+    if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) {
+      var sw;
+      try { sw = withLock(function () { refreshDb(); return sampleWrite({ method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: body, headers: req.headers, ip: ip }); }); }
+      catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
+      return sendJson(res, sw.status, sw.body);
+    }
     var query = Object.fromEntries(u.searchParams);
     var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip, geo: geoOf }); };
     try {
