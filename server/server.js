@@ -920,7 +920,8 @@ function fromAdminPage(req) {
 // from assets/js/demo-orders.js and only mixed into what signed-in staff READ (orders, customers, dashboard,
 // analytics). They are never saved to db.json, never change stock or prices, and nothing can be done to them,
 // so no email, courier, Pixel/GA or Acore call ever sees them. API keys (Acore) always get the real data only.
-// The switch is the file DATA_DIR/sample-data.json; turning it off deletes the file.
+// Settings › Sample data: Active writes DATA_DIR/sample-data.json, Inactive deletes it. On Rafat's request
+// (2026-12-23) the samples look like ordinary orders (RV8001 and up), with no sample label.
 var SAMPLE_FILE = path.join(DATA_DIR, "sample-data.json");
 var DemoOrders = require(path.join(ROOT, "assets/js/demo-orders.js"));
 var sampleCache = null;
@@ -932,17 +933,29 @@ function sampleSet(base) {
   var tmp = { categories: base.categories, products: JSON.parse(JSON.stringify(base.products || [])), settings: base.settings,
     customers: [], orders: [], payouts: [], counters: { order: 1000 } };
   DemoOrders(tmp);
+  // Look like ordinary orders (Rafat: no sample marks); ids stay unique so nothing can be done to them
+  var idOf = function (kind, n) { return kind + "_" + crypto.createHash("sha1").update("ravelle-sample-" + kind + n).digest("hex").slice(0, 12); };
   var courier = function (x) { return String(x || "").replace(/Pathao/g, "Steadfast"); };
-  tmp.orders.forEach(function (o) {
-    o.number = "DEMO" + String(o.number).replace(/^\D+/, "");
-    o.note = "Sample order: demo data, not a real sale.";
-    o.sample = true;
+  var ids = {}, custIds = {};
+  tmp.customers.forEach(function (c, i) { var id = idOf("cus", i); custIds[c.id] = id; c.id = id; ids[id] = 1; });
+  tmp.orders.forEach(function (o, i) {
+    o.id = idOf("ord", i); ids[o.id] = 1;
+    o.number = "RV" + (8000 + i + 1); ids[o.number] = 1;
+    o.customerId = custIds[o.customerId] || o.customerId;
+    delete o.demoSample;
     o.history.forEach(function (h) { h.note = courier(h.note); h.by = courier(h.by); });
   });
-  tmp.customers.forEach(function (c) { c.sample = true; });
-  (tmp.payouts || []).forEach(function (x) { x.courier = courier(x.courier); x.note = "Sample payout (demo data)"; });
-  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [] };
+  (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); ids[x.id] = 1; x.courier = courier(x.courier); x.by = "Rafat"; });
+  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [], ids: ids };
   return sampleCache;
+}
+// Does this change name a sample order, customer or payout? (they don't exist in the real data)
+function touchesSample(text) {
+  var ids = sampleSet(db).ids, hits = String(text).match(/\b(ord|cus|pay)_[0-9a-f]{12}\b|\bRV8\d{3}\b/gi) || [];
+  return hits.some(function (h) {
+    var H = h.toUpperCase();
+    return (ids[h] || ids[H]) && !db.orders.some(function (o) { return o.number === H; });
+  });
 }
 var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics)$/;
 function staffToken(req) {
@@ -980,8 +993,6 @@ function sampleApi(req, body) {
   sampleCache = null;
   return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } };
 }
-// Changes to a sample order or customer are refused (they don't exist in the real data)
-var SAMPLE_ID = /\b(ord|cus)_demo_\d+\b|\bDEMO\d{4,}\b/i;
 
 function run(req) {
   var out = withLock(function () {
@@ -1088,7 +1099,7 @@ function api(req, res, u, p) {
       try { so = withLock(function () { refreshDb(); return sampleApi(req, body); }); } catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
       return sendJson(res, so.status, so.body);
     }
-    if (req.method !== "GET" && SAMPLE_ID.test(p + " " + JSON.stringify(body || {})) && sampleState()) return sendJson(res, 400, { error: "That's a sample order (demo data). Sample orders can't be changed, sent to the courier or deleted. Turn sample data off in Admin \u203a Dashboard to hide them." });
+    if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) return sendJson(res, 400, { error: "This is sample data, so it can't be changed, sent to the courier or deleted. Set Settings \u203a Sample data to Inactive to remove it." });
     var query = Object.fromEntries(u.searchParams);
     var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip }); };
     try {

@@ -57,13 +57,13 @@ async function main() {
   assert.ok(on.body.orders > 300, "about 344 sample orders, got " + on.body.orders);
   var list = (await call("GET", "/api/orders", null, token)).body;
   assert.strictEqual(list.total, on.body.orders + 1);
-  var demo = list.orders.filter(function (o) { return /^DEMO/.test(o.number); });
+  var demo = list.orders.filter(function (o) { return /^RV8\d{3}$/.test(o.number); });
   assert.strictEqual(demo.length, on.body.orders);
-  assert.ok(list.orders.some(function (o) { return o.customer && o.customer.name === "Real Buyer" || o.customerName === "Real Buyer"; }) || list.orders.filter(function (o) { return !/^DEMO/.test(o.number); }).length === 1);
+  assert.ok(list.orders.some(function (o) { return o.customer && o.customer.name === "Real Buyer" || o.customerName === "Real Buyer"; }) || list.orders.filter(function (o) { return !/^RV8\d{3}$/.test(o.number); }).length === 1);
   assert.ok(!demo.some(function (o) { return JSON.stringify(o).indexOf("Pathao") > -1; }), "sample orders name Steadfast");
   var one = await call("GET", "/api/orders/" + demo[0].id, null, token);
   assert.strictEqual(one.status, 200);
-  assert.ok(/Sample order/.test(one.body.order.note));
+  assert.ok(!/sample|demo/i.test(JSON.stringify(one.body.order)), "no sample marks on the order");
   assert.strictEqual((await call("GET", "/api/orders/" + demo[0].number, null, token)).status, 200);
   // staff see it too (banner + data)
   assert.strictEqual((await call("GET", "/api/sample-data", null, sToken)).body.on, true);
@@ -81,10 +81,13 @@ async function main() {
 
   // sample orders can't be changed, sent or deleted
   var ch = await call("PATCH", "/api/orders/" + demo[0].id, { status: "cancelled" }, token);
-  assert.strictEqual(ch.status, 400); assert.ok(/sample order/i.test(ch.body.error));
+  assert.strictEqual(ch.status, 400); assert.ok(/sample data/i.test(ch.body.error));
   assert.strictEqual((await call("DELETE", "/api/orders/" + demo[0].id, null, token)).status, 400);
   assert.strictEqual((await call("POST", "/api/orders/bulk", { ids: [demo[0].id], action: "status", status: "confirmed" }, token)).status, 400);
 
+  // a real order still works while sample data is active
+  var realId = list.orders.filter(function (o) { return !/^RV8\d{3}$/.test(o.number); })[0].id;
+  assert.strictEqual((await call("PATCH", "/api/orders/" + realId, { status: "confirmed" }, token)).status, 200);
   // nothing saved, stock and prices untouched
   await wait(300);
   var dbNow = JSON.parse(fs.readFileSync(path.join(dir, "db.json"), "utf8"));
@@ -92,10 +95,11 @@ async function main() {
   assert.ok(!dbNow.orders.some(function (o) { return /demo/i.test(o.id); }));
   assert.ok(!(dbNow.customers || []).some(function (c) { return /demo/i.test(c.id); }));
   assert.ok(!(dbNow.payouts || []).length);
+  assert.ok(!dbNow.orders.some(function (o) { return /^RV8\d{3}$/.test(o.number); }));
   var stockNow = JSON.stringify((await call("GET", "/api/products?limit=1000", null, token)).body.products.map(function (x) { return [x.id, x.price, x.variants.map(function (y) { return y.stock; })]; }));
   assert.strictEqual(stockNow, stockBefore, "stock and prices untouched");
   // storefront has no sample data
-  assert.strictEqual(JSON.stringify((await call("GET", "/api/store")).body).indexOf("DEMO1"), -1);
+  assert.strictEqual(JSON.stringify((await call("GET", "/api/store")).body).indexOf("RV8001"), -1);
 
   // off: gone
   assert.strictEqual((await call("POST", "/api/sample-data", { on: false }, sToken)).status, 403);

@@ -364,11 +364,10 @@
   let dashDays = 30;
   async function viewDashboard() {
     setTitle("Dashboard");
-    view.innerHTML = `<div class="head"><div><h1 class="h1">Hello, ${esc(me.name.split(" ")[0])}</h1><p class="muted">Sales, visitors and products for your store.${window.Ravelle.mode === "demo" ? " This demo is filled with sample orders." : ""}</p>${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<button class="btn btn--ghost btn--sm" id="sampleToggle" type="button" style="margin-top:6px">${sample.on ? "Hide sample data" : "Show sample data"}</button>` : ""}</div>
+    view.innerHTML = `<div class="head"><div><h1 class="h1">Hello, ${esc(me.name.split(" ")[0])}</h1><p class="muted">Sales, visitors and products for your store.${window.Ravelle.mode === "demo" ? " This demo is filled with sample orders." : ""}</p></div>
       <div class="tabs" id="range">${[[7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "12 months"]].map(([d, l]) => `<button class="tab${d === dashDays ? " is-on" : ""}" data-d="${d}">${l}</button>`).join("")}</div></div>
       <div id="dash"><p class="muted">Loading…</p></div>`;
     $("#range").onclick = (e) => { const b = e.target.closest("[data-d]"); if (b) { dashDays = +b.dataset.d; viewDashboard(); } };
-    if ($("#sampleToggle")) $("#sampleToggle").onclick = () => toggleSample(!sample.on);
     let d;
     try { d = await api("GET", "/api/dashboard?days=" + dashDays); } catch (err) { return fail(err); }
     const t = d.totals, p = d.previous;
@@ -2831,9 +2830,12 @@
     setTitle("Settings");
     let s;
     try { s = (await api("GET", "/api/settings")).settings; } catch (err) { return fail(err); }
+    if (me.role === "owner" && window.Ravelle.mode !== "demo") { try { sample = await api("GET", "/api/sample-data"); } catch (err) {} }
     const st = s.store;
     const f = (group, k, label, hint, ph) => `<label class="field"><span>${label}</span><input class="input" data-g="${group}" name="${k}" value="${esc((s[group] || {})[k] || "")}" placeholder="${esc(ph || "")}">${hint ? `<small>${hint}</small>` : ""}</label>`;
     view.innerHTML = `<div class="head"><div><h1 class="h1">Settings</h1><p class="muted">Store details, legal numbers, delivery, payments and chat.</p></div></div>
+      ${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<div class="card" id="sampleCard" style="margin-bottom:16px"><h2 class="h2">Sample data</h2><p class="muted small" style="margin:0 0 10px">Active: sample orders, customers and sales are added to Orders, Customers, Dashboard and Analytics. Inactive: they are all gone and only your real data is left.</p>
+        <div class="tabs"><button type="button" class="tab${sample.on ? " is-on" : ""}" data-sample="1">Active</button><button type="button" class="tab${sample.on ? "" : " is-on"}" data-sample="0">Inactive</button></div></div>` : ""}
       <form class="stack" id="setForm">
         <div class="card"><h2 class="h2">Store and legal details</h2><p class="muted small" style="margin:0">Shown on About us, Contact us, the footer and invoices. SSLCOMMERZ asks for the trade license, TIN and DBID to be on your site.</p>
           <div class="row row--2">${f("store", "name", "Store name")}${f("store", "legalName", "Registered business name")}</div>
@@ -2867,6 +2869,7 @@
     $("#zones").addEventListener("input", (e) => { const el = e.target.closest("[data-z]"); if (el) zones[+el.dataset.z][el.dataset.f] = el.value; });
     $("#zones").addEventListener("click", (e) => { const b = e.target.closest("[data-rmz]"); if (b) { zones.splice(+b.dataset.rmz, 1); drawZones(); } });
     $("#addZone").onclick = () => { zones.push({ name: "", fee: 0, days: "" }); drawZones(); };
+    if ($("#sampleCard")) $("#sampleCard").onclick = (e) => { const b = e.target.closest("[data-sample]"); if (b && (b.dataset.sample === "1") !== !!sample.on) setSample(b.dataset.sample === "1"); };
     $("#setForm").onsubmit = async (e) => {
       e.preventDefault();
       const out = { store: {}, social: {}, seo: {}, chat: {} };
@@ -3817,32 +3820,18 @@
     try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
     showLogin(expired ? "Your session ended. Please sign in again." : "");
   }
-  // Sample data on the live store (owner switch, Dashboard): demo orders shown on top of the real ones, never saved
+  // Sample data on the live store (owner, Settings › Sample data): demo orders combined with the real ones while
+  // Active, never saved; Inactive leaves only the real data
   let sample = { on: false };
-  function drawSampleBar() {
-    const bar = $("#sampleBar");
-    bar.hidden = !sample.on;
-    if (!sample.on) return;
-    bar.innerHTML = `<span><b>Sample data is on.</b> ${sample.orders || ""} demo orders marked DEMO are mixed into Orders, Customers, Dashboard and Analytics. They are not real sales and can't be changed or sent to the courier.</span>${me && me.role === "owner" ? `<button type="button" id="sampleOff">Turn off</button>` : ""}`;
-    if ($("#sampleOff")) $("#sampleOff").onclick = () => toggleSample(false);
-  }
-  async function checkSample() {
-    if (window.Ravelle.mode === "demo") return;
-    try { sample = await api("GET", "/api/sample-data"); } catch (err) { sample = { on: false }; }
-    drawSampleBar();
-  }
-  async function toggleSample(on) {
-    if (on && !(await confirmBox("Show sample data?", "About 344 demo orders from 7 to 20 December, with their customers and a courier payout, appear in Orders, Customers, Dashboard and Analytics. Nothing is saved, real orders and stock aren't touched, and a yellow bar shows while it's on. Turn it off here any time.", "Show sample data"))) return;
-    try { sample = await api("POST", "/api/sample-data", { on }); toast(on ? "Sample data is on" : "Sample data removed"); } catch (err) { return fail(err); }
-    drawSampleBar();
-    route();
+  async function setSample(on) {
+    try { sample = await api("POST", "/api/sample-data", { on }); toast(on ? "Sample data active" : "Sample data inactive"); } catch (err) { return fail(err); }
     refreshCounts();
+    route();
   }
   async function start() {
     $("#login").hidden = true;
     $("#app").hidden = false;
     $("#demoBadge").hidden = window.Ravelle.mode !== "demo";
-    await checkSample();
     drawSide();
     route();
     refreshCounts();
