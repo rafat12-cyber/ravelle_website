@@ -516,3 +516,8 @@ a.tab { text-decoration: none; }
 .lb-row__opts .field:has([data-t=brand]) .input { max-width: 200px; }
 .lb-qty { width: 76px; text-align: right; margin-left: auto; }
 @media (max-width: 960px) { .lb-cols { grid-template-columns: 1fr; } .lb-side { position: static; order: -1; } .lb-row { grid-template-columns: 1fr; gap: 6px; } }
+
+/* Live store: sample (demo) orders shown on top of the real data */
+.sample-bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 9px 16px; background: #fff3c4; color: #6b4a00; border-bottom: 1px solid #ecd58a; font-size: 13px; }
+.sample-bar b { font-weight: 700; }
+.sample-bar button { border: 0; background: none; color: inherit; text-decoration: underline; font-weight: 600; cursor: pointer; padding: 0; font: inherit; }

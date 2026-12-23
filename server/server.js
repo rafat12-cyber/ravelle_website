@@ -915,12 +915,81 @@ function fromAdminPage(req) {
   try { from = new URL(from); } catch (e) { return false; }
   return from.origin === SITE.origin && onSite(req);
 }
+// Sample data switch (Rafat, 2026-12-23): the owner can show the demo's December sample orders, customers and
+// courier payout in the live admin, to show people how the store looks with sales. The samples are made in memory
+// from assets/js/demo-orders.js and only mixed into what signed-in staff READ (orders, customers, dashboard,
+// analytics). They are never saved to db.json, never change stock or prices, and nothing can be done to them,
+// so no email, courier, Pixel/GA or Acore call ever sees them. API keys (Acore) always get the real data only.
+// The switch is the file DATA_DIR/sample-data.json; turning it off deletes the file.
+var SAMPLE_FILE = path.join(DATA_DIR, "sample-data.json");
+var DemoOrders = require(path.join(ROOT, "assets/js/demo-orders.js"));
+var sampleCache = null;
+function sampleState() {
+  try { var j = JSON.parse(fs.readFileSync(SAMPLE_FILE, "utf8")); return j && j.on ? j : null; } catch (e) { return null; }
+}
+function sampleSet(base) {
+  if (sampleCache) return sampleCache;
+  var tmp = { categories: base.categories, products: JSON.parse(JSON.stringify(base.products || [])), settings: base.settings,
+    customers: [], orders: [], payouts: [], counters: { order: 1000 } };
+  DemoOrders(tmp);
+  var courier = function (x) { return String(x || "").replace(/Pathao/g, "Steadfast"); };
+  tmp.orders.forEach(function (o) {
+    o.number = "DEMO" + String(o.number).replace(/^\D+/, "");
+    o.note = "Sample order: demo data, not a real sale.";
+    o.sample = true;
+    o.history.forEach(function (h) { h.note = courier(h.note); h.by = courier(h.by); });
+  });
+  tmp.customers.forEach(function (c) { c.sample = true; });
+  (tmp.payouts || []).forEach(function (x) { x.courier = courier(x.courier); x.note = "Sample payout (demo data)"; });
+  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [] };
+  return sampleCache;
+}
+var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics)$/;
+function staffToken(req) {
+  var a = String((req.headers || {}).authorization || "");
+  return !(req.headers || {})["x-api-key"] && /^Bearer\s+\S/i.test(a) && !/^Bearer\s+rk_/i.test(a);
+}
+function withSample(base) {
+  var s = sampleSet(base), v = Object.assign({}, base);
+  v.orders = (base.orders || []).concat(s.orders);
+  v.customers = (base.customers || []).concat(s.customers);
+  v.payouts = (base.payouts || []).concat(s.payouts);
+  return v;
+}
+function signedInUser(req) {
+  var me = core.handle({ method: "GET", path: "/api/auth/me", query: {}, body: {}, headers: req.headers }, db);
+  return me.status === 200 && me.body.user ? me.body.user : null;
+}
+// GET /api/sample-data: any signed-in staff (for the banner). POST { on: true|false }: owner only.
+function sampleApi(req, body) {
+  if (!staffToken(req)) return { status: 401, body: { error: "Sign in first." } };
+  var user = signedInUser(req);
+  if (!user) return { status: 401, body: { error: "Sign in first." } };
+  var st = sampleState();
+  if (req.method === "GET") return { status: 200, body: { on: !!st, since: st ? st.at : 0, by: st ? st.by : "", orders: st ? sampleSet(db).orders.length : 0 } };
+  if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
+  if (user.role !== "owner") return { status: 403, body: { error: "Only the store owner can turn sample data on or off." } };
+  if (body.on) {
+    sampleCache = null;
+    var n = sampleSet(db).orders.length;
+    if (!n) return { status: 400, body: { error: "No sample orders could be made: the store needs published hoodie and trouser products." } };
+    fs.writeFileSync(SAMPLE_FILE, JSON.stringify({ on: true, at: Date.now(), by: user.name }));
+    return { status: 200, body: { on: true, since: Date.now(), by: user.name, orders: n } };
+  }
+  try { fs.unlinkSync(SAMPLE_FILE); } catch (e) {}
+  sampleCache = null;
+  return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } };
+}
+// Changes to a sample order or customer are refused (they don't exist in the real data)
+var SAMPLE_ID = /\b(ord|cus)_demo_\d+\b|\bDEMO\d{4,}\b/i;
+
 function run(req) {
   var out = withLock(function () {
     refreshDb();
     var before = {};
     if (req.method !== "GET") db.orders.forEach(function (x) { before[x.id] = x.updatedAt; });
-    var o = core.handle(req, db);
+    var showSample = req.method === "GET" && !req.internal && SAMPLE_READS.test(String(req.path || "")) && staffToken(req) && sampleState();
+    var o = core.handle(req, showSample ? withSample(db) : db);
     if (o.changed && o.status < 400) {
       writeDb();
       journal(db.orders.filter(function (x) { return before[x.id] !== x.updatedAt; }));
@@ -1014,6 +1083,12 @@ function api(req, res, u, p) {
     var bk = /^\/api\/payments\/bkash\/callback\/([\w-]+)$/.exec(p);
     if (bk) return bkashCallback(bk[1], Object.fromEntries(u.searchParams), res);
 
+    if (p === "/api/sample-data") {
+      var so;
+      try { so = withLock(function () { refreshDb(); return sampleApi(req, body); }); } catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
+      return sendJson(res, so.status, so.body);
+    }
+    if (req.method !== "GET" && SAMPLE_ID.test(p + " " + JSON.stringify(body || {})) && sampleState()) return sendJson(res, 400, { error: "That's a sample order (demo data). Sample orders can't be changed, sent to the courier or deleted. Turn sample data off in Admin \u203a Dashboard to hide them." });
     var query = Object.fromEntries(u.searchParams);
     var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip }); };
     try {

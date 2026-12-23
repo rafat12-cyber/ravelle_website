@@ -364,10 +364,11 @@
   let dashDays = 30;
   async function viewDashboard() {
     setTitle("Dashboard");
-    view.innerHTML = `<div class="head"><div><h1 class="h1">Hello, ${esc(me.name.split(" ")[0])}</h1><p class="muted">Sales, visitors and products for your store.${window.Ravelle.mode === "demo" ? " This demo is filled with sample orders." : ""}</p></div>
+    view.innerHTML = `<div class="head"><div><h1 class="h1">Hello, ${esc(me.name.split(" ")[0])}</h1><p class="muted">Sales, visitors and products for your store.${window.Ravelle.mode === "demo" ? " This demo is filled with sample orders." : ""}</p>${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<button class="btn btn--ghost btn--sm" id="sampleToggle" type="button" style="margin-top:6px">${sample.on ? "Hide sample data" : "Show sample data"}</button>` : ""}</div>
       <div class="tabs" id="range">${[[7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "12 months"]].map(([d, l]) => `<button class="tab${d === dashDays ? " is-on" : ""}" data-d="${d}">${l}</button>`).join("")}</div></div>
       <div id="dash"><p class="muted">Loading…</p></div>`;
     $("#range").onclick = (e) => { const b = e.target.closest("[data-d]"); if (b) { dashDays = +b.dataset.d; viewDashboard(); } };
+    if ($("#sampleToggle")) $("#sampleToggle").onclick = () => toggleSample(!sample.on);
     let d;
     try { d = await api("GET", "/api/dashboard?days=" + dashDays); } catch (err) { return fail(err); }
     const t = d.totals, p = d.previous;
@@ -3816,10 +3817,32 @@
     try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
     showLogin(expired ? "Your session ended. Please sign in again." : "");
   }
+  // Sample data on the live store (owner switch, Dashboard): demo orders shown on top of the real ones, never saved
+  let sample = { on: false };
+  function drawSampleBar() {
+    const bar = $("#sampleBar");
+    bar.hidden = !sample.on;
+    if (!sample.on) return;
+    bar.innerHTML = `<span><b>Sample data is on.</b> ${sample.orders || ""} demo orders marked DEMO are mixed into Orders, Customers, Dashboard and Analytics. They are not real sales and can't be changed or sent to the courier.</span>${me && me.role === "owner" ? `<button type="button" id="sampleOff">Turn off</button>` : ""}`;
+    if ($("#sampleOff")) $("#sampleOff").onclick = () => toggleSample(false);
+  }
+  async function checkSample() {
+    if (window.Ravelle.mode === "demo") return;
+    try { sample = await api("GET", "/api/sample-data"); } catch (err) { sample = { on: false }; }
+    drawSampleBar();
+  }
+  async function toggleSample(on) {
+    if (on && !(await confirmBox("Show sample data?", "About 344 demo orders from 7 to 20 December, with their customers and a courier payout, appear in Orders, Customers, Dashboard and Analytics. Nothing is saved, real orders and stock aren't touched, and a yellow bar shows while it's on. Turn it off here any time.", "Show sample data"))) return;
+    try { sample = await api("POST", "/api/sample-data", { on }); toast(on ? "Sample data is on" : "Sample data removed"); } catch (err) { return fail(err); }
+    drawSampleBar();
+    route();
+    refreshCounts();
+  }
   async function start() {
     $("#login").hidden = true;
     $("#app").hidden = false;
     $("#demoBadge").hidden = window.Ravelle.mode !== "demo";
+    await checkSample();
     drawSide();
     route();
     refreshCounts();
