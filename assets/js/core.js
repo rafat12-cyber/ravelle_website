@@ -699,6 +699,17 @@
       map[key] = (map[key] || 0) + (by || 1);
     }
     var FUNNEL_BIT = { view: 2, cart: 4, checkout: 8 };
+    // Visitors by place (the server works out division/district/area from the visitor's IP):
+    // day.geo["Division|District|Area"] = { visits, carts, checkouts, orders }
+    function geoKey(g) { return g ? [str(g.division, 40) || "Unknown", str(g.district, 40), str(g.area, 60)].join("|") : ""; }
+    function geoBump(day, g, field) {
+      var k = geoKey(g);
+      if (!k) return;
+      day.geo = day.geo || {};
+      if (!day.geo[k] && Object.keys(day.geo).length >= 800) k = (str(g.division, 40) || "Unknown") + "|" + str(g.district, 40) + "|";
+      var x = day.geo[k] = day.geo[k] || { visits: 0, carts: 0, checkouts: 0, orders: 0 };
+      x[field] = (x[field] || 0) + 1;
+    }
     function track(db, type, productId, sid, extra, info) {
       var t = now(), d = dayKey(t);
       info = info || {};
@@ -716,12 +727,13 @@
           bump(day.src, info.src || "Direct"); bump(day.dev, info.dev); bump(day.br, info.br); bump(day.os, info.os);
           bump(day.lands, info.path || "home");
           day.hours[(new Date(t).getUTCHours() + 6) % 24]++; // Bangladesh time
+          geoBump(day, info.geo, "visits");
         }
         return;
       }
       if (type === "page") { day.pageviews = (day.pageviews || 0) + 1; bump(day.pages, info.path || "home", 1, 300); return; }
       if (type === "search") { bump(day.searches, String(info.q || "").toLowerCase().trim(), 1, 300); if (!info.n) bump(day.noResults, String(info.q || "").toLowerCase().trim(), 1, 200); return; }
-      if (FUNNEL_BIT[type] && sid && !(mask & FUNNEL_BIT[type])) { day.sids[sid] = mask | FUNNEL_BIT[type]; day.funnel[type]++; }
+      if (FUNNEL_BIT[type] && sid && !(mask & FUNNEL_BIT[type])) { day.sids[sid] = mask | FUNNEL_BIT[type]; day.funnel[type]++; if (type !== "view") geoBump(day, info.geo, type === "cart" ? "carts" : "checkouts"); }
       if (type === "checkout") { day.checkouts = (day.checkouts || 0) + 1; return; }
       if (!productId) return;
       var bucket = type === "view" ? day.views : type === "cart" ? day.carts : null;
@@ -1093,7 +1105,8 @@
       var t = str(c.body.type, 10), b = c.body;
       if (["visit", "view", "cart", "page", "search", "checkout", "wishlist", "category", "payment", "lead", "contact"].indexOf(t) < 0) fail(400, "Unknown event.");
       track(c.db, t, str(b.productId, 40), str(b.sid, 40), 0, {
-        path: str(b.path, 80), src: str(b.src, 40), dev: str(b.dev, 20), br: str(b.br, 30), os: str(b.os, 20), nv: !!b.nv, q: str(b.q, 60), n: int(b.n)
+        path: str(b.path, 80), src: str(b.src, 40), dev: str(b.dev, 20), br: str(b.br, 30), os: str(b.os, 20), nv: !!b.nv, q: str(b.q, 60), n: int(b.n),
+        geo: c.req.geo || null
       });
       capiTrack(c, t, b);
       return { ok: true };
@@ -1168,6 +1181,11 @@
       db.orders.push(order);
       var gm = b.meta || {};
       order.ga = { cid: str(gm.gaCid, 60), sid: str(gm.gaSid, 30), vid: str(gm.sid, 40) };
+      if (c.req.geo) {
+        db.stats = db.stats || { days: {} };
+        var gd = db.stats.days[dayKey(now())] = db.stats.days[dayKey(now())] || { visits: 0, views: {}, carts: {} };
+        geoBump(gd, c.req.geo, "orders");
+      }
       emit(db, "order.created", order);
       gaServer(c, order, "purchase");
       acoreSync(c, order);
@@ -1681,6 +1699,23 @@
     // --- Dashboard ----------------------------------------------------------------------
     route("GET", "/api/dashboard", "dashboard", function (c) { return dashboard(c.db, c.query.days); }, { readonly: true });
     route("GET", "/api/analytics", "dashboard", function (c) { return analytics(c.db, c.query.days); }, { readonly: true });
+    // Visitors by division, district and area for the last N days (1 = today; days follow the stats days)
+    route("GET", "/api/geo", "dashboard", function (c) {
+      var days = Math.min(400, Math.max(1, int(c.query.days, 1))), end = now();
+      var from = dayKey(end - (days - 1) * 864e5), to = dayKey(end), out = {};
+      Object.keys((c.db.stats || {}).days || {}).forEach(function (k) {
+        if (k < from || k > to) return;
+        var g = c.db.stats.days[k].geo || {};
+        Object.keys(g).forEach(function (key) {
+          var o = out[key] = out[key] || { visits: 0, carts: 0, checkouts: 0, orders: 0 };
+          ["visits", "carts", "checkouts", "orders"].forEach(function (f) { o[f] += g[key][f] || 0; });
+        });
+      });
+      return { days: days, places: Object.keys(out).map(function (key) {
+        var p = key.split("|"), o = out[key];
+        return { division: p[0], district: p[1] || "", area: p[2] || "", visits: o.visits, carts: o.carts, checkouts: o.checkouts, orders: o.orders };
+      }) };
+    }, { readonly: true });
     // Courier payouts: money the courier has paid (withdrawn) to the shop from the cash it collected
     route("POST", "/api/payouts", "dashboard", function (c) {
       var amount = int(c.body.amount), date = c.body.date ? Date.parse(String(c.body.date)) : now();

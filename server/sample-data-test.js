@@ -75,6 +75,9 @@ async function main() {
   assert.ok(conv > 0.015 && conv < 0.04, "visitors match the orders (conversion " + conv + ")");
   assert.ok(an.body.sources.length > 3 && an.body.devices.length > 1 && an.body.pages.length > 5, "sources, devices and pages filled");
   assert.ok(dash.totals.visits > 5000, "dashboard visitors");
+  var geo = (await call("GET", "/api/geo?days=30", null, token)).body.places;
+  assert.ok(geo.length > 10 && geo.some(function (x) { return x.district === "Chattogram"; }), "visitors by district");
+  assert.strictEqual(geo.reduce(function (a, x) { return a + x.orders; }, 0), on.body.orders + 1, "sample orders plus the real one, by place: " + geo.reduce(function (a, x) { return a + x.orders; }, 0) + " vs " + on.body.orders);
   assert.ok((await call("GET", "/api/customers", null, token)).body.total > 300);
 
   // API keys (Acore) get the real orders only

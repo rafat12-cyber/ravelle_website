@@ -517,3 +517,4 @@ a.tab { text-decoration: none; }
 .lb-qty { width: 76px; text-align: right; margin-left: auto; }
 @media (max-width: 960px) { .lb-cols { grid-template-columns: 1fr; } .lb-side { position: static; order: -1; } .lb-row { grid-template-columns: 1fr; gap: 6px; } }
 
+#lvBody .t .num { text-align: right; }

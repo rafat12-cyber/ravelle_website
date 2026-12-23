@@ -877,7 +877,7 @@ function bkashCallback(orderId, q, res) {
 // ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
-var LIMITS = { "/api/acore/webhook": [600, 60e3], "/api/pathao/webhook": [600, 60e3], "/api/steadfast/webhook": [600, 60e3], "/api/auth/login": [10, 60e3], "/api/auth/forgot": [5, 60e3], "/api/auth/reset": [10, 60e3], "/api/orders": [10, 60e3], "/api/contact": [5, 60e3], "/api/franchise": [5, 60e3], "/api/carts/capture": [30, 60e3], "/api/chat": [40, 60e3], "/api/track": [240, 60e3], "/api/coupons/validate": [30, 60e3], "/api/subscribe": [10, 60e3],
+var LIMITS = { "/api/acore/webhook": [600, 60e3], "/api/pathao/webhook": [600, 60e3], "/api/steadfast/webhook": [600, 60e3], "/api/auth/login": [10, 60e3], "/api/auth/forgot": [5, 60e3], "/api/auth/reset": [10, 60e3], "/api/orders": [10, 60e3], "/api/contact": [5, 60e3], "/api/franchise": [5, 60e3], "/api/carts/capture": [30, 60e3], "/api/chat": [40, 60e3], "/api/track": [240, 60e3], "/api/live": [600, 60e3], "/api/coupons/validate": [30, 60e3], "/api/subscribe": [10, 60e3],
   "/api/orders/track": [15, 60e3], "/api/chat/start": [10, 60e3], "/api/payments": [60, 60e3], "/api/auth/reset/": [20, 60e3] };
 var hits = {};
 function limited(ip, p, method) {
@@ -924,6 +924,7 @@ function fromAdminPage(req) {
 // (2026-12-23) the samples look like ordinary orders (RV8001 and up), with no sample label.
 var SAMPLE_FILE = path.join(DATA_DIR, "sample-data.json");
 var DemoOrders = require(path.join(ROOT, "assets/js/demo-orders.js"));
+var Geo = require("./geo.js");
 var sampleCache = null;
 function sampleState() {
   try { var j = JSON.parse(fs.readFileSync(SAMPLE_FILE, "utf8")); return j && j.on ? j : null; } catch (e) { return null; }
@@ -994,29 +995,41 @@ function sampleVisits(orders, base) {
     d.lands = lands;
     d.searches = share(Math.round(visits * 0.03), { hoodie: 0.45, jacket: 0.2, trouser: 0.15, "sweat shirt": 0.12, "black hoodie": 0.08 });
     d.noResults = share(Math.round(visits * 0.004), { panjabi: 0.6, "polo shirt": 0.4 });
+    // By place: orders from the customers' districts; visitors, bags and checkouts spread the same way
+    var GEO_D = {}; Geo.districts.forEach(function (x) { GEO_D[x.district.toLowerCase()] = x; });
+    var byPlace = {};
+    list.forEach(function (o) {
+      var c = String(o.customer.city || "").trim(), x = GEO_D[c.toLowerCase()];
+      var key = x ? x.division + "|" + x.district + "|" + (x.district === "Dhaka" ? String(o.customer.area || "") : "") : "Unknown||";
+      byPlace[key] = (byPlace[key] || 0) + 1;
+    });
+    d.geo = {};
+    var keys = Object.keys(byPlace), vLeft = visits, cLeft = d.funnel.cart, kLeft = d.funnel.checkout;
+    keys.forEach(function (key, i) {
+      var f = byPlace[key] / n, last = i === keys.length - 1;
+      var v = last ? vLeft : Math.min(vLeft, Math.round(visits * f * (0.8 + r() * 0.4)));
+      var ca = last ? cLeft : Math.min(cLeft, Math.max(byPlace[key], Math.round(d.funnel.cart * f * (0.8 + r() * 0.4))));
+      var ck = last ? kLeft : Math.min(kLeft, Math.max(byPlace[key], Math.round(d.funnel.checkout * f * (0.8 + r() * 0.4))));
+      vLeft -= v; cLeft -= ca; kLeft -= ck;
+      d.geo[key] = { visits: Math.max(v, byPlace[key]), carts: Math.max(ca, byPlace[key]), checkouts: Math.max(ck, byPlace[key]), orders: byPlace[key] };
+    });
     days[k] = d;
   });
   return days;
 }
 // Real days plus the sample days, added together where both have numbers
+function addUp(x, y) {
+  if (y === undefined) return x;
+  if (x === undefined) return y;
+  if (typeof x === "number") return x + (+y || 0);
+  if (Array.isArray(x)) return x.map(function (v, i) { return v + (y[i] || 0); });
+  if (x && typeof x === "object") { var o = {}; Object.keys(x).concat(Object.keys(y || {})).forEach(function (q) { o[q] = addUp(x[q], (y || {})[q]); }); return o; }
+  return x;
+}
 function mergeStats(real, add) {
   var out = {}, src = (real || {}).days || {};
   Object.keys(src).forEach(function (k) { out[k] = src[k]; });
-  Object.keys(add).forEach(function (k) {
-    var a = add[k], b = out[k];
-    if (!b) { out[k] = a; return; }
-    var m = {};
-    Object.keys(b).concat(Object.keys(a)).forEach(function (key) {
-      var x = b[key], y = a[key];
-      if (y === undefined) m[key] = x;
-      else if (x === undefined) m[key] = y;
-      else if (typeof x === "number") m[key] = x + y;
-      else if (Array.isArray(x)) m[key] = x.map(function (v, i) { return v + (y[i] || 0); });
-      else if (x && typeof x === "object") { var o = {}; Object.keys(x).concat(Object.keys(y)).forEach(function (q) { o[q] = (x[q] || 0) + (y[q] || 0); }); m[key] = o; }
-      else m[key] = x;
-    });
-    out[k] = m;
-  });
+  Object.keys(add).forEach(function (k) { out[k] = out[k] ? addUp(out[k], add[k]) : add[k]; });
   return Object.assign({}, real || {}, { days: out });
 }
 // Does this change name a sample order, customer or payout? (they don't exist in the real data)
@@ -1027,7 +1040,7 @@ function touchesSample(text) {
     return (ids[h] || ids[H]) && !db.orders.some(function (o) { return o.number === H; });
   });
 }
-var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics)$/;
+var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics|geo)$/;
 function staffToken(req) {
   var a = String((req.headers || {}).authorization || "");
   return !(req.headers || {})["x-api-key"] && /^Bearer\s+\S/i.test(a) && !/^Bearer\s+rk_/i.test(a);
@@ -1063,6 +1076,79 @@ function sampleApi(req, body) {
   try { fs.unlinkSync(SAMPLE_FILE); } catch (e) {}
   sampleCache = null;
   return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } };
+}
+
+// Live visitors (Rafat, 2026-12-23): each open store tab pings /api/live every 20 seconds with its page and bag,
+// and says goodbye when it closes. The server keeps who is on the site now, where they are (from the IP) and how
+// far they got (browsing, bag, checkout, ordered). cPanel can run two copies of the app, so each copy writes its
+// list to DATA_DIR/live/<pid>.json every few seconds and Admin › Live visitors reads all of them.
+var LIVE_DIR = path.join(DATA_DIR, "live"), LIVE_MS = 75e3;
+fs.mkdirSync(LIVE_DIR, { recursive: true });
+var liveNow = {}, liveDirty = false, LIVE_FILE = path.join(LIVE_DIR, process.pid + ".json");
+function liveTouch(sid, ip, patch) {
+  sid = String(sid || "").slice(0, 40);
+  if (!sid) return;
+  var t = Date.now(), x = liveNow[sid];
+  if (!x) {
+    if (Object.keys(liveNow).length > 5000) return;
+    var g = Geo.lookup(ip);
+    x = liveNow[sid] = { sid: sid, first: t, division: g.division, district: g.district, area: g.area, path: "", bag: 0, cart: false, checkout: false, ordered: false };
+  }
+  x.seen = t;
+  Object.keys(patch || {}).forEach(function (k) { if (patch[k] !== undefined) x[k] = patch[k]; });
+  liveDirty = true;
+}
+function liveGone(sid) { var x = liveNow[String(sid || "")]; if (x) { x.seen = Date.now() - LIVE_MS; liveDirty = true; } }
+function liveFlush() {
+  var t = Date.now();
+  Object.keys(liveNow).forEach(function (k) { if (liveNow[k].seen < t - LIVE_MS) delete liveNow[k]; });
+  if (!liveDirty) return;
+  liveDirty = false;
+  try { fs.writeFileSync(LIVE_FILE + ".tmp", JSON.stringify(liveNow)); fs.renameSync(LIVE_FILE + ".tmp", LIVE_FILE); } catch (e) {}
+}
+setInterval(liveFlush, 3000).unref();
+process.on("exit", function () { try { fs.unlinkSync(LIVE_FILE); } catch (e) {} });
+function liveAll() {
+  liveFlush();
+  var t = Date.now(), all = {};
+  try {
+    fs.readdirSync(LIVE_DIR).forEach(function (f) {
+      if (!/^\d+\.json$/.test(f)) return;
+      var full = path.join(LIVE_DIR, f), st = fs.statSync(full);
+      if (st.mtimeMs < t - 10 * 60e3) { if (f !== process.pid + ".json") try { fs.unlinkSync(full); } catch (e) {} return; }
+      var list = {}; try { list = JSON.parse(fs.readFileSync(full, "utf8")); } catch (e) {}
+      Object.keys(list).forEach(function (k) { if (!all[k] || all[k].seen < list[k].seen) all[k] = list[k]; });
+    });
+  } catch (e) {}
+  Object.keys(liveNow).forEach(function (k) { if (!all[k] || all[k].seen < liveNow[k].seen) all[k] = liveNow[k]; });
+  return Object.keys(all).map(function (k) { return all[k]; }).filter(function (x) { return x.seen >= t - LIVE_MS; });
+}
+function stageOf(x) { return x.ordered ? "ordered" : x.checkout || x.path === "checkout" ? "checkout" : x.bag > 0 ? "bag" : "browsing"; }
+// POST /api/live from the store (JSON or a sendBeacon text body): { sid, path, bag, gone }
+function liveApi(req, raw, ip, res) {
+  var b = {};
+  try { b = JSON.parse(raw || "{}") || {}; } catch (e) {}
+  if (b.gone) liveGone(b.sid);
+  else {
+    var pth = String(b.path || "").slice(0, 80);
+    liveTouch(b.sid, ip, { path: pth, bag: Math.max(0, Math.min(99, parseInt(b.bag, 10) || 0)), src: String(b.src || "").slice(0, 40) || undefined, dev: String(b.dev || "").slice(0, 20) || undefined });
+    var x = liveNow[String(b.sid || "").slice(0, 40)];
+    if (x && x.bag > 0) x.cart = true;
+    if (x && pth === "checkout") x.checkout = true;
+    if (x && pth === "order") x.ordered = true;
+  }
+  res.writeHead(204); res.end();
+}
+// GET /api/live: staff who can see the dashboard
+function liveReport(req) {
+  var me = core.handle({ method: "GET", path: "/api/auth/me", query: {}, body: {}, headers: req.headers }, db);
+  if (me.status !== 200) return me;
+  if ((me.body.areas || []).indexOf("dashboard") < 0) return { status: 403, body: { error: "Your role can't open this." } };
+  var t = Date.now();
+  var list = liveAll().map(function (x) {
+    return { division: x.division, district: x.district, area: x.area, page: x.path, stage: stageOf(x), bag: x.bag, src: x.src || "", dev: x.dev || "", since: x.first, seen: x.seen };
+  }).sort(function (a, b) { return a.since - b.since; });
+  return { status: 200, body: { at: t, visitors: list, source: Geo.source } };
 }
 
 function run(req) {
@@ -1165,6 +1251,13 @@ function api(req, res, u, p) {
     var bk = /^\/api\/payments\/bkash\/callback\/([\w-]+)$/.exec(p);
     if (bk) return bkashCallback(bk[1], Object.fromEntries(u.searchParams), res);
 
+    if (p === "/api/live" && req.method === "POST") return liveApi(req, raw, ip, res);
+    if (p === "/api/live" && req.method === "GET") { var lr; try { lr = liveReport(req); } catch (e) { console.error(e); lr = { status: 500, body: { error: "Something went wrong on the server." } }; } return sendJson(res, lr.status, lr.body); }
+    var geoOf = (p === "/api/track" || p === "/api/orders") && req.method === "POST" ? Geo.lookup(ip) : null;
+    if (p === "/api/track" && req.method === "POST" && body && body.sid) {
+      var tt = String(body.type || "");
+      liveTouch(body.sid, ip, tt === "cart" ? { cart: true } : tt === "checkout" || tt === "payment" ? { checkout: true } : {});
+    }
     if (p === "/api/sample-data") {
       var so;
       try { so = withLock(function () { refreshDb(); return sampleApi(req, body); }); } catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
@@ -1172,13 +1265,14 @@ function api(req, res, u, p) {
     }
     if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) return sendJson(res, 400, { error: "This is sample data, so it can't be changed, sent to the courier or deleted. Set Settings \u203a Sample data to Inactive to remove it." });
     var query = Object.fromEntries(u.searchParams);
-    var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip }); };
+    var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip, geo: geoOf }); };
     try {
       out = call();
     } catch (e) {
       console.error(e);
       return sendJson(res, 500, { error: "Something went wrong on the server." });
     }
+    if (p === "/api/orders" && req.method === "POST" && out.status === 201 && body.meta && body.meta.sid) liveTouch(body.meta.sid, ip, { ordered: true, checkout: true, cart: true });
     // Pathao: the core checked the request; the server now talks to Pathao and answers when it hears back
     if (out.status < 400 && out.body && out.body.pathao && out.body.pathao.op) return pathaoJob(out.body.pathao, req, res);
     if (out.status < 400 && out.body && out.body.steadfast && out.body.steadfast.op) return steadfastJob(out.body.steadfast, req, res);
