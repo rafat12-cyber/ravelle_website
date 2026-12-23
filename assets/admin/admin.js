@@ -2830,9 +2830,12 @@
     setTitle("Settings");
     let s;
     try { s = (await api("GET", "/api/settings")).settings; } catch (err) { return fail(err); }
+    if (me.role === "owner" && window.Ravelle.mode !== "demo") { try { sample = await api("GET", "/api/sample-data"); } catch (err) {} }
     const st = s.store;
     const f = (group, k, label, hint, ph) => `<label class="field"><span>${label}</span><input class="input" data-g="${group}" name="${k}" value="${esc((s[group] || {})[k] || "")}" placeholder="${esc(ph || "")}">${hint ? `<small>${hint}</small>` : ""}</label>`;
     view.innerHTML = `<div class="head"><div><h1 class="h1">Settings</h1><p class="muted">Store details, legal numbers, delivery, payments and chat.</p></div></div>
+      ${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<div class="card" id="sampleCard" style="margin-bottom:16px"><h2 class="h2">Sample data</h2><p class="muted small" style="margin:0 0 10px">Active: sample orders, customers and sales are added to Orders, Customers, Dashboard and Analytics. Inactive: they are all gone and only your real data is left.</p>
+        <div class="tabs"><button type="button" class="tab${sample.on ? " is-on" : ""}" data-sample="1">Active</button><button type="button" class="tab${sample.on ? "" : " is-on"}" data-sample="0">Inactive</button></div></div>` : ""}
       <form class="stack" id="setForm">
         <div class="card"><h2 class="h2">Store and legal details</h2><p class="muted small" style="margin:0">Shown on About us, Contact us, the footer and invoices. SSLCOMMERZ asks for the trade license, TIN and DBID to be on your site.</p>
           <div class="row row--2">${f("store", "name", "Store name")}${f("store", "legalName", "Registered business name")}</div>
@@ -2866,6 +2869,7 @@
     $("#zones").addEventListener("input", (e) => { const el = e.target.closest("[data-z]"); if (el) zones[+el.dataset.z][el.dataset.f] = el.value; });
     $("#zones").addEventListener("click", (e) => { const b = e.target.closest("[data-rmz]"); if (b) { zones.splice(+b.dataset.rmz, 1); drawZones(); } });
     $("#addZone").onclick = () => { zones.push({ name: "", fee: 0, days: "" }); drawZones(); };
+    if ($("#sampleCard")) $("#sampleCard").onclick = (e) => { const b = e.target.closest("[data-sample]"); if (b && (b.dataset.sample === "1") !== !!sample.on) setSample(b.dataset.sample === "1"); };
     $("#setForm").onsubmit = async (e) => {
       e.preventDefault();
       const out = { store: {}, social: {}, seo: {}, chat: {} };
@@ -3815,6 +3819,14 @@
     token = null; me = null;
     try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
     showLogin(expired ? "Your session ended. Please sign in again." : "");
+  }
+  // Sample data on the live store (owner, Settings › Sample data): demo orders combined with the real ones while
+  // Active, never saved; Inactive leaves only the real data
+  let sample = { on: false };
+  async function setSample(on) {
+    try { sample = await api("POST", "/api/sample-data", { on }); toast(on ? "Sample data active" : "Sample data inactive"); } catch (err) { return fail(err); }
+    refreshCounts();
+    route();
   }
   async function start() {
     $("#login").hidden = true;

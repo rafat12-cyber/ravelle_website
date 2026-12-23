@@ -915,12 +915,163 @@ function fromAdminPage(req) {
   try { from = new URL(from); } catch (e) { return false; }
   return from.origin === SITE.origin && onSite(req);
 }
+// Sample data switch (Rafat, 2026-12-23): the owner can show the demo's December sample orders, customers and
+// courier payout in the live admin, to show people how the store looks with sales. The samples are made in memory
+// from assets/js/demo-orders.js and only mixed into what signed-in staff READ (orders, customers, dashboard,
+// analytics). They are never saved to db.json, never change stock or prices, and nothing can be done to them,
+// so no email, courier, Pixel/GA or Acore call ever sees them. API keys (Acore) always get the real data only.
+// Settings › Sample data: Active writes DATA_DIR/sample-data.json, Inactive deletes it. On Rafat's request
+// (2026-12-23) the samples look like ordinary orders (RV8001 and up), with no sample label.
+var SAMPLE_FILE = path.join(DATA_DIR, "sample-data.json");
+var DemoOrders = require(path.join(ROOT, "assets/js/demo-orders.js"));
+var sampleCache = null;
+function sampleState() {
+  try { var j = JSON.parse(fs.readFileSync(SAMPLE_FILE, "utf8")); return j && j.on ? j : null; } catch (e) { return null; }
+}
+function sampleSet(base) {
+  if (sampleCache) return sampleCache;
+  var tmp = { categories: base.categories, products: JSON.parse(JSON.stringify(base.products || [])), settings: base.settings,
+    customers: [], orders: [], payouts: [], counters: { order: 1000 } };
+  DemoOrders(tmp);
+  // Look like ordinary orders (Rafat: no sample marks); ids stay unique so nothing can be done to them
+  var idOf = function (kind, n) { return kind + "_" + crypto.createHash("sha1").update("ravelle-sample-" + kind + n).digest("hex").slice(0, 12); };
+  var courier = function (x) { return String(x || "").replace(/Pathao/g, "Steadfast"); };
+  var ids = {}, custIds = {};
+  tmp.customers.forEach(function (c, i) { var id = idOf("cus", i); custIds[c.id] = id; c.id = id; ids[id] = 1; });
+  tmp.orders.forEach(function (o, i) {
+    o.id = idOf("ord", i); ids[o.id] = 1;
+    o.number = "RV" + (8000 + i + 1); ids[o.number] = 1;
+    o.customerId = custIds[o.customerId] || o.customerId;
+    delete o.demoSample;
+    o.history.forEach(function (h) { h.note = courier(h.note); h.by = courier(h.by); });
+  });
+  (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); ids[x.id] = 1; x.courier = courier(x.courier); x.by = "Rafat"; });
+  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [], ids: ids, days: sampleVisits(tmp.orders, base) };
+  return sampleCache;
+}
+// Visitors to go with the sample orders (Rafat, 2026-12-23): each day about 2.2-3.2% of visitors order, with
+// the usual Bangladesh mix (mostly Facebook, phones, Android), the same shape the store's own tracking saves.
+function sampleVisits(orders, base) {
+  var seed = 9137, r = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  var share = function (total, mix) {
+    var out = {}, left = total, keys = Object.keys(mix);
+    keys.forEach(function (k, i) { var n = i === keys.length - 1 ? left : Math.min(left, Math.round(total * mix[k] * (0.85 + r() * 0.3))); if (n > 0) out[k] = n; left -= n; });
+    return out;
+  };
+  var slug = {}, cat = {};
+  (base.products || []).forEach(function (p) { slug[p.id] = p.slug; });
+  (base.categories || []).forEach(function (c) { cat[c.slug] = 1; });
+  var byDay = {};
+  orders.forEach(function (o) { var k = new Date(o.createdAt).toISOString().slice(0, 10); (byDay[k] = byDay[k] || []).push(o); });
+  var days = {};
+  Object.keys(byDay).forEach(function (k) {
+    var list = byDay[k], n = list.length, visits = Math.round(n / (0.022 + r() * 0.01)) + Math.floor(r() * 25);
+    var d = { visits: visits, newVisitors: Math.round(visits * (0.62 + r() * 0.12)), pageviews: Math.round(visits * (3.1 + r() * 0.9)),
+      checkouts: Math.round(n * (1.5 + r() * 0.4)), views: {}, carts: {}, hours: [], funnel: {} };
+    d.funnel = { view: Math.round(visits * (0.5 + r() * 0.1)), cart: Math.round(n * (3.4 + r() * 1.2)), checkout: Math.round(n * (1.4 + r() * 0.3)) };
+    d.src = share(visits, { Facebook: 0.56, Instagram: 0.17, Direct: 0.13, Google: 0.08, Messenger: 0.03, TikTok: 0.03 });
+    d.dev = share(visits, { Mobile: 0.86, Desktop: 0.11, Tablet: 0.03 });
+    d.br = share(visits, { "Facebook app": 0.38, Chrome: 0.36, "Instagram app": 0.1, Safari: 0.1, "Samsung Internet": 0.06 });
+    d.os = share(visits, { Android: 0.79, iOS: 0.14, Windows: 0.06, macOS: 0.01 });
+    // Hours: quiet at night, busy in the evening (Bangladesh time)
+    var w = [2, 1, 0.5, 0.3, 0.2, 0.3, 0.6, 1, 1.6, 2.2, 2.8, 3.2, 3.4, 3.4, 3.2, 3.4, 3.8, 4.2, 4.8, 5.4, 6.2, 6.6, 5.6, 3.8], ws = w.reduce(function (a, b) { return a + b; }, 0), hl = visits;
+    w.forEach(function (x, i) { var v = i === 23 ? hl : Math.min(hl, Math.round(visits * x / ws * (0.85 + r() * 0.3))); d.hours.push(v); hl -= v; });
+    var sold = {};
+    list.forEach(function (o) { o.items.forEach(function (it) { sold[it.productId] = (sold[it.productId] || 0) + it.qty; }); });
+    var pages = { home: 0 }, lands = {};
+    Object.keys(sold).forEach(function (id) {
+      d.views[id] = Math.round(sold[id] * (14 + r() * 10)); d.carts[id] = Math.round(sold[id] * (2.2 + r() * 1.2));
+      if (slug[id]) pages["product/" + slug[id]] = d.views[id];
+    });
+    var pv = d.pageviews, used = Object.keys(pages).reduce(function (s, k) { return s + pages[k]; }, 0), rest = Math.max(0, pv - used);
+    pages.home = Math.round(rest * 0.42); pages.shop = Math.round(rest * 0.18);
+    ["hoodie", "jacket", "sweat-shirt", "trouser"].forEach(function (c, i) { if (cat[c]) pages["category/" + c] = Math.round(rest * [0.14, 0.07, 0.05, 0.06][i]); });
+    pages.checkout = d.checkouts; pages.order = n;
+    d.pages = pages;
+    lands.home = Math.round(visits * 0.46); lands.shop = Math.round(visits * 0.08);
+    if (cat.hoodie) lands["category/hoodie"] = Math.round(visits * 0.12);
+    Object.keys(sold).sort(function (a, b) { return sold[b] - sold[a]; }).slice(0, 8).forEach(function (id) { if (slug[id]) lands["product/" + slug[id]] = Math.round(visits * 0.34 / 8 * (0.6 + r() * 0.8)); });
+    d.lands = lands;
+    d.searches = share(Math.round(visits * 0.03), { hoodie: 0.45, jacket: 0.2, trouser: 0.15, "sweat shirt": 0.12, "black hoodie": 0.08 });
+    d.noResults = share(Math.round(visits * 0.004), { panjabi: 0.6, "polo shirt": 0.4 });
+    days[k] = d;
+  });
+  return days;
+}
+// Real days plus the sample days, added together where both have numbers
+function mergeStats(real, add) {
+  var out = {}, src = (real || {}).days || {};
+  Object.keys(src).forEach(function (k) { out[k] = src[k]; });
+  Object.keys(add).forEach(function (k) {
+    var a = add[k], b = out[k];
+    if (!b) { out[k] = a; return; }
+    var m = {};
+    Object.keys(b).concat(Object.keys(a)).forEach(function (key) {
+      var x = b[key], y = a[key];
+      if (y === undefined) m[key] = x;
+      else if (x === undefined) m[key] = y;
+      else if (typeof x === "number") m[key] = x + y;
+      else if (Array.isArray(x)) m[key] = x.map(function (v, i) { return v + (y[i] || 0); });
+      else if (x && typeof x === "object") { var o = {}; Object.keys(x).concat(Object.keys(y)).forEach(function (q) { o[q] = (x[q] || 0) + (y[q] || 0); }); m[key] = o; }
+      else m[key] = x;
+    });
+    out[k] = m;
+  });
+  return Object.assign({}, real || {}, { days: out });
+}
+// Does this change name a sample order, customer or payout? (they don't exist in the real data)
+function touchesSample(text) {
+  var ids = sampleSet(db).ids, hits = String(text).match(/\b(ord|cus|pay)_[0-9a-f]{12}\b|\bRV8\d{3}\b/gi) || [];
+  return hits.some(function (h) {
+    var H = h.toUpperCase();
+    return (ids[h] || ids[H]) && !db.orders.some(function (o) { return o.number === H; });
+  });
+}
+var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics)$/;
+function staffToken(req) {
+  var a = String((req.headers || {}).authorization || "");
+  return !(req.headers || {})["x-api-key"] && /^Bearer\s+\S/i.test(a) && !/^Bearer\s+rk_/i.test(a);
+}
+function withSample(base) {
+  var s = sampleSet(base), v = Object.assign({}, base);
+  v.orders = (base.orders || []).concat(s.orders);
+  v.customers = (base.customers || []).concat(s.customers);
+  v.payouts = (base.payouts || []).concat(s.payouts);
+  v.stats = mergeStats(base.stats, s.days);
+  return v;
+}
+function signedInUser(req) {
+  var me = core.handle({ method: "GET", path: "/api/auth/me", query: {}, body: {}, headers: req.headers }, db);
+  return me.status === 200 && me.body.user ? me.body.user : null;
+}
+// GET /api/sample-data: any signed-in staff (for the banner). POST { on: true|false }: owner only.
+function sampleApi(req, body) {
+  if (!staffToken(req)) return { status: 401, body: { error: "Sign in first." } };
+  var user = signedInUser(req);
+  if (!user) return { status: 401, body: { error: "Sign in first." } };
+  var st = sampleState();
+  if (req.method === "GET") return { status: 200, body: { on: !!st, since: st ? st.at : 0, by: st ? st.by : "", orders: st ? sampleSet(db).orders.length : 0 } };
+  if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
+  if (user.role !== "owner") return { status: 403, body: { error: "Only the store owner can turn sample data on or off." } };
+  if (body.on) {
+    sampleCache = null;
+    var n = sampleSet(db).orders.length;
+    if (!n) return { status: 400, body: { error: "No sample orders could be made: the store needs published hoodie and trouser products." } };
+    fs.writeFileSync(SAMPLE_FILE, JSON.stringify({ on: true, at: Date.now(), by: user.name }));
+    return { status: 200, body: { on: true, since: Date.now(), by: user.name, orders: n } };
+  }
+  try { fs.unlinkSync(SAMPLE_FILE); } catch (e) {}
+  sampleCache = null;
+  return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } };
+}
+
 function run(req) {
   var out = withLock(function () {
     refreshDb();
     var before = {};
     if (req.method !== "GET") db.orders.forEach(function (x) { before[x.id] = x.updatedAt; });
-    var o = core.handle(req, db);
+    var showSample = req.method === "GET" && !req.internal && SAMPLE_READS.test(String(req.path || "")) && staffToken(req) && sampleState();
+    var o = core.handle(req, showSample ? withSample(db) : db);
     if (o.changed && o.status < 400) {
       writeDb();
       journal(db.orders.filter(function (x) { return before[x.id] !== x.updatedAt; }));
@@ -1014,6 +1165,12 @@ function api(req, res, u, p) {
     var bk = /^\/api\/payments\/bkash\/callback\/([\w-]+)$/.exec(p);
     if (bk) return bkashCallback(bk[1], Object.fromEntries(u.searchParams), res);
 
+    if (p === "/api/sample-data") {
+      var so;
+      try { so = withLock(function () { refreshDb(); return sampleApi(req, body); }); } catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
+      return sendJson(res, so.status, so.body);
+    }
+    if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) return sendJson(res, 400, { error: "This is sample data, so it can't be changed, sent to the courier or deleted. Set Settings \u203a Sample data to Inactive to remove it." });
     var query = Object.fromEntries(u.searchParams);
     var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip }); };
     try {
