@@ -946,8 +946,78 @@ function sampleSet(base) {
     o.history.forEach(function (h) { h.note = courier(h.note); h.by = courier(h.by); });
   });
   (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); ids[x.id] = 1; x.courier = courier(x.courier); x.by = "Rafat"; });
-  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [], ids: ids };
+  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [], ids: ids, days: sampleVisits(tmp.orders, base) };
   return sampleCache;
+}
+// Visitors to go with the sample orders (Rafat, 2026-12-23): each day about 2.2-3.2% of visitors order, with
+// the usual Bangladesh mix (mostly Facebook, phones, Android), the same shape the store's own tracking saves.
+function sampleVisits(orders, base) {
+  var seed = 9137, r = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  var share = function (total, mix) {
+    var out = {}, left = total, keys = Object.keys(mix);
+    keys.forEach(function (k, i) { var n = i === keys.length - 1 ? left : Math.min(left, Math.round(total * mix[k] * (0.85 + r() * 0.3))); if (n > 0) out[k] = n; left -= n; });
+    return out;
+  };
+  var slug = {}, cat = {};
+  (base.products || []).forEach(function (p) { slug[p.id] = p.slug; });
+  (base.categories || []).forEach(function (c) { cat[c.slug] = 1; });
+  var byDay = {};
+  orders.forEach(function (o) { var k = new Date(o.createdAt).toISOString().slice(0, 10); (byDay[k] = byDay[k] || []).push(o); });
+  var days = {};
+  Object.keys(byDay).forEach(function (k) {
+    var list = byDay[k], n = list.length, visits = Math.round(n / (0.022 + r() * 0.01)) + Math.floor(r() * 25);
+    var d = { visits: visits, newVisitors: Math.round(visits * (0.62 + r() * 0.12)), pageviews: Math.round(visits * (3.1 + r() * 0.9)),
+      checkouts: Math.round(n * (1.5 + r() * 0.4)), views: {}, carts: {}, hours: [], funnel: {} };
+    d.funnel = { view: Math.round(visits * (0.5 + r() * 0.1)), cart: Math.round(n * (3.4 + r() * 1.2)), checkout: Math.round(n * (1.4 + r() * 0.3)) };
+    d.src = share(visits, { Facebook: 0.56, Instagram: 0.17, Direct: 0.13, Google: 0.08, Messenger: 0.03, TikTok: 0.03 });
+    d.dev = share(visits, { Mobile: 0.86, Desktop: 0.11, Tablet: 0.03 });
+    d.br = share(visits, { "Facebook app": 0.38, Chrome: 0.36, "Instagram app": 0.1, Safari: 0.1, "Samsung Internet": 0.06 });
+    d.os = share(visits, { Android: 0.79, iOS: 0.14, Windows: 0.06, macOS: 0.01 });
+    // Hours: quiet at night, busy in the evening (Bangladesh time)
+    var w = [2, 1, 0.5, 0.3, 0.2, 0.3, 0.6, 1, 1.6, 2.2, 2.8, 3.2, 3.4, 3.4, 3.2, 3.4, 3.8, 4.2, 4.8, 5.4, 6.2, 6.6, 5.6, 3.8], ws = w.reduce(function (a, b) { return a + b; }, 0), hl = visits;
+    w.forEach(function (x, i) { var v = i === 23 ? hl : Math.min(hl, Math.round(visits * x / ws * (0.85 + r() * 0.3))); d.hours.push(v); hl -= v; });
+    var sold = {};
+    list.forEach(function (o) { o.items.forEach(function (it) { sold[it.productId] = (sold[it.productId] || 0) + it.qty; }); });
+    var pages = { home: 0 }, lands = {};
+    Object.keys(sold).forEach(function (id) {
+      d.views[id] = Math.round(sold[id] * (14 + r() * 10)); d.carts[id] = Math.round(sold[id] * (2.2 + r() * 1.2));
+      if (slug[id]) pages["product/" + slug[id]] = d.views[id];
+    });
+    var pv = d.pageviews, used = Object.keys(pages).reduce(function (s, k) { return s + pages[k]; }, 0), rest = Math.max(0, pv - used);
+    pages.home = Math.round(rest * 0.42); pages.shop = Math.round(rest * 0.18);
+    ["hoodie", "jacket", "sweat-shirt", "trouser"].forEach(function (c, i) { if (cat[c]) pages["category/" + c] = Math.round(rest * [0.14, 0.07, 0.05, 0.06][i]); });
+    pages.checkout = d.checkouts; pages.order = n;
+    d.pages = pages;
+    lands.home = Math.round(visits * 0.46); lands.shop = Math.round(visits * 0.08);
+    if (cat.hoodie) lands["category/hoodie"] = Math.round(visits * 0.12);
+    Object.keys(sold).sort(function (a, b) { return sold[b] - sold[a]; }).slice(0, 8).forEach(function (id) { if (slug[id]) lands["product/" + slug[id]] = Math.round(visits * 0.34 / 8 * (0.6 + r() * 0.8)); });
+    d.lands = lands;
+    d.searches = share(Math.round(visits * 0.03), { hoodie: 0.45, jacket: 0.2, trouser: 0.15, "sweat shirt": 0.12, "black hoodie": 0.08 });
+    d.noResults = share(Math.round(visits * 0.004), { panjabi: 0.6, "polo shirt": 0.4 });
+    days[k] = d;
+  });
+  return days;
+}
+// Real days plus the sample days, added together where both have numbers
+function mergeStats(real, add) {
+  var out = {}, src = (real || {}).days || {};
+  Object.keys(src).forEach(function (k) { out[k] = src[k]; });
+  Object.keys(add).forEach(function (k) {
+    var a = add[k], b = out[k];
+    if (!b) { out[k] = a; return; }
+    var m = {};
+    Object.keys(b).concat(Object.keys(a)).forEach(function (key) {
+      var x = b[key], y = a[key];
+      if (y === undefined) m[key] = x;
+      else if (x === undefined) m[key] = y;
+      else if (typeof x === "number") m[key] = x + y;
+      else if (Array.isArray(x)) m[key] = x.map(function (v, i) { return v + (y[i] || 0); });
+      else if (x && typeof x === "object") { var o = {}; Object.keys(x).concat(Object.keys(y)).forEach(function (q) { o[q] = (x[q] || 0) + (y[q] || 0); }); m[key] = o; }
+      else m[key] = x;
+    });
+    out[k] = m;
+  });
+  return Object.assign({}, real || {}, { days: out });
 }
 // Does this change name a sample order, customer or payout? (they don't exist in the real data)
 function touchesSample(text) {
@@ -967,6 +1037,7 @@ function withSample(base) {
   v.orders = (base.orders || []).concat(s.orders);
   v.customers = (base.customers || []).concat(s.customers);
   v.payouts = (base.payouts || []).concat(s.payouts);
+  v.stats = mergeStats(base.stats, s.days);
   return v;
 }
 function signedInUser(req) {

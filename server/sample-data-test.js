@@ -71,6 +71,10 @@ async function main() {
   assert.ok(dash.totals.orders > 300, "dashboard counts sample orders");
   var an = await call("GET", "/api/analytics?days=30", null, token);
   assert.strictEqual(an.status, 200);
+  var conv = an.body.traffic.visits ? an.body.totals.orders / an.body.traffic.visits : 0;
+  assert.ok(conv > 0.015 && conv < 0.04, "visitors match the orders (conversion " + conv + ")");
+  assert.ok(an.body.sources.length > 3 && an.body.devices.length > 1 && an.body.pages.length > 5, "sources, devices and pages filled");
+  assert.ok(dash.totals.visits > 5000, "dashboard visitors");
   assert.ok((await call("GET", "/api/customers", null, token)).body.total > 300);
 
   // API keys (Acore) get the real orders only
@@ -96,6 +100,7 @@ async function main() {
   assert.ok(!(dbNow.customers || []).some(function (c) { return /demo/i.test(c.id); }));
   assert.ok(!(dbNow.payouts || []).length);
   assert.ok(!dbNow.orders.some(function (o) { return /^RV8\d{3}$/.test(o.number); }));
+  assert.ok(!Object.keys((dbNow.stats || {}).days || {}).some(function (k) { return k >= "2026-12-07" && k <= "2026-12-20"; }), "sample visitors never saved");
   var stockNow = JSON.stringify((await call("GET", "/api/products?limit=1000", null, token)).body.products.map(function (x) { return [x.id, x.price, x.variants.map(function (y) { return y.stock; })]; }));
   assert.strictEqual(stockNow, stockBefore, "stock and prices untouched");
   // storefront has no sample data
