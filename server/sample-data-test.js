@@ -1,5 +1,5 @@
 // Checks the live "sample data" switch: owner only, demo orders only in staff reads, never saved,
-// stock untouched, API keys see real data only, sample orders can't be changed, off removes them.
+// stock untouched, API keys see real data only, sample orders can be changed (kept while off), off hides them.
 // Run with: npm run test:sample
 "use strict";
 var http = require("http");
@@ -75,6 +75,9 @@ async function main() {
   assert.ok(conv > 0.015 && conv < 0.04, "visitors match the orders (conversion " + conv + ")");
   assert.ok(an.body.sources.length > 3 && an.body.devices.length > 1 && an.body.pages.length > 5, "sources, devices and pages filled");
   assert.ok(dash.totals.visits > 5000, "dashboard visitors");
+  var geo = (await call("GET", "/api/geo?days=30", null, token)).body.places;
+  assert.ok(geo.length > 10 && geo.some(function (x) { return x.district === "Chattogram"; }), "visitors by district");
+  assert.strictEqual(geo.reduce(function (a, x) { return a + x.orders; }, 0), on.body.orders + 1, "sample orders plus the real one, by place: " + geo.reduce(function (a, x) { return a + x.orders; }, 0) + " vs " + on.body.orders);
   assert.ok((await call("GET", "/api/customers", null, token)).body.total > 300);
 
   // API keys (Acore) get the real orders only
@@ -83,11 +86,18 @@ async function main() {
   var apiList = (await call("GET", "/api/orders", null, null, { "X-API-Key": key.body.key || key.body.token })).body;
   assert.strictEqual(apiList.total, 1, "API key sees real orders only");
 
-  // sample orders can't be changed, sent or deleted
-  var ch = await call("PATCH", "/api/orders/" + demo[0].id, { status: "cancelled" }, token);
-  assert.strictEqual(ch.status, 400); assert.ok(/sample data/i.test(ch.body.error));
-  assert.strictEqual((await call("DELETE", "/api/orders/" + demo[0].id, null, token)).status, 400);
-  assert.strictEqual((await call("POST", "/api/orders/bulk", { ids: [demo[0].id], action: "status", status: "confirmed" }, token)).status, 400);
+  // sample orders can be changed like real ones, but never sent to the courier
+  var target = demo.filter(function (o) { return o.status === "pending"; })[0];
+  var ch = await call("PATCH", "/api/orders/" + target.id, { status: "confirmed" }, token);
+  assert.strictEqual(ch.status, 200, JSON.stringify(ch.body));
+  assert.strictEqual((await call("GET", "/api/orders/" + target.id, null, token)).body.order.status, "confirmed");
+  var pendBefore = (await call("GET", "/api/orders?status=pending", null, token)).body.total;
+  var sf = await call("POST", "/api/orders/" + target.id + "/steadfast", {}, token);
+  assert.strictEqual(sf.status, 400); assert.ok(/courier/i.test(sf.body.error));
+  var cancelMe = demo.filter(function (o) { return o.status === "pending" && o.id !== target.id; })[0];
+  assert.strictEqual((await call("PATCH", "/api/orders/" + cancelMe.id, { status: "cancelled" }, token)).status, 200);
+  assert.strictEqual((await call("GET", "/api/orders?status=pending", null, token)).body.total, pendBefore - 1, "counts follow the change");
+  assert.ok(fs.existsSync(path.join(dir, "sample-db.json")), "changes kept apart from the real database");
 
   // a real order still works while sample data is active
   var realId = list.orders.filter(function (o) { return !/^RV8\d{3}$/.test(o.number); })[0].id;
@@ -112,6 +122,14 @@ async function main() {
   assert.strictEqual(off.body.on, false);
   assert.strictEqual((await call("GET", "/api/orders", null, token)).body.total, 1);
   assert.ok(!fs.existsSync(path.join(dir, "sample-data.json")));
+  // on again: the changes are still there
+  assert.strictEqual((await call("POST", "/api/sample-data", { on: true }, token)).status, 200);
+  assert.strictEqual((await call("GET", "/api/orders/" + target.id, null, token)).body.order.status, "confirmed", "change kept while inactive");
+  assert.strictEqual((await call("GET", "/api/orders/" + cancelMe.id, null, token)).body.order.status, "cancelled");
+  // reset puts the original sample orders back
+  await call("POST", "/api/sample-data", { on: true, reset: true }, token);
+  assert.strictEqual((await call("GET", "/api/orders/" + target.id, null, token)).body.order.status, "pending", "reset");
+  await call("POST", "/api/sample-data", { on: false }, token);
   console.log("sample data: all checks passed");
 }
 main().then(function () { child.kill(); process.exit(0); }, function (e) { console.error(e); child.kill(); process.exit(1); });

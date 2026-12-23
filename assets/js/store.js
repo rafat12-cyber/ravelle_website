@@ -2107,6 +2107,7 @@
     if (PATHS && !h && location.hash && isRoute(location.hash.slice(1)) && !HOME_ANCHORS[location.hash.slice(1)]) { history.replaceState(null, "", pathFor(location.hash)); cr = currentRoute(); h = normRoute(cr.h); query = cr.query; }
     closeBag(); closeMenu(); closeModal();
     track("page", "", { path: pagePath() });
+    livePing();
     if (!h || h === "home" || HOME_ANCHORS[h]) {
       pageView.hidden = true;
       homeView.hidden = false;
@@ -2565,6 +2566,12 @@
     if (cu) body.cu = { name: cu.name || "", phone: cu.phone || "", email: cu.email || "", city: cu.city || "" };
     api("POST", "/api/track", body).catch(function () {});
   }
+  // Live visitors (Admin › Live visitors): who is on the site now, on which page, with how many pieces in the bag
+  function livePing() {
+    if (EDIT || window.Ravelle.mode !== "server") return;
+    var di = deviceInfo();
+    api("POST", "/api/live", { sid: sid, path: pagePath(), bag: cart.reduce(function (n, l) { return n + (l.qty || 0); }, 0), src: trafficSource(), dev: di.dev }).catch(function () {});
+  }
   function pagePath() {
     var h = currentRoute().h;
     if (!h || h === "home" || HOME_ANCHORS[h]) return "home";
@@ -2741,6 +2748,13 @@
     if (window.Ravelle.mode === "demo" && !EDIT) $("#demoBar").hidden = false;
     var di = deviceInfo();
     track("visit", "", { src: trafficSource(), dev: di.dev, br: di.br, os: di.os, nv: sidNew, path: pagePath() });
+    livePing();
+    setInterval(function () { if (!document.hidden) livePing(); }, 20000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) livePing(); });
+    window.addEventListener("pagehide", function () {
+      if (EDIT || window.Ravelle.mode !== "server" || !navigator.sendBeacon) return;
+      try { navigator.sendBeacon(window.Ravelle.base + "api/live", JSON.stringify({ sid: sid, gone: 1 })); } catch (e) {}
+    });
   }, function (err) {
     console.error(err);
     toast("The store couldn't load. Refresh to try again.", "warn");

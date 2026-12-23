@@ -6,7 +6,8 @@
   "main": "server/server.js",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node server/test.js && node server/security-test.js && node server/admin-lock-test.js && node server/marketing-test.js && node server/multi-copy-test.js && node server/steadfast-test.js && node server/sample-data-test.js",
+    "test": "node server/test.js && node server/security-test.js && node server/admin-lock-test.js && node server/marketing-test.js && node server/multi-copy-test.js && node server/steadfast-test.js && node server/sample-data-test.js && node server/live-test.js",
+    "test:live": "node server/live-test.js",
     "test:sample": "node server/sample-data-test.js",
     "test:copies": "node server/multi-copy-test.js",
     "test:marketing": "node server/marketing-test.js",

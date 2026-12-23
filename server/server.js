@@ -877,7 +877,7 @@ function bkashCallback(orderId, q, res) {
 // ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
-var LIMITS = { "/api/acore/webhook": [600, 60e3], "/api/pathao/webhook": [600, 60e3], "/api/steadfast/webhook": [600, 60e3], "/api/auth/login": [10, 60e3], "/api/auth/forgot": [5, 60e3], "/api/auth/reset": [10, 60e3], "/api/orders": [10, 60e3], "/api/contact": [5, 60e3], "/api/franchise": [5, 60e3], "/api/carts/capture": [30, 60e3], "/api/chat": [40, 60e3], "/api/track": [240, 60e3], "/api/coupons/validate": [30, 60e3], "/api/subscribe": [10, 60e3],
+var LIMITS = { "/api/acore/webhook": [600, 60e3], "/api/pathao/webhook": [600, 60e3], "/api/steadfast/webhook": [600, 60e3], "/api/auth/login": [10, 60e3], "/api/auth/forgot": [5, 60e3], "/api/auth/reset": [10, 60e3], "/api/orders": [10, 60e3], "/api/contact": [5, 60e3], "/api/franchise": [5, 60e3], "/api/carts/capture": [30, 60e3], "/api/chat": [40, 60e3], "/api/track": [240, 60e3], "/api/live": [600, 60e3], "/api/coupons/validate": [30, 60e3], "/api/subscribe": [10, 60e3],
   "/api/orders/track": [15, 60e3], "/api/chat/start": [10, 60e3], "/api/payments": [60, 60e3], "/api/auth/reset/": [20, 60e3] };
 var hits = {};
 function limited(ip, p, method) {
@@ -924,29 +924,56 @@ function fromAdminPage(req) {
 // (2026-12-23) the samples look like ordinary orders (RV8001 and up), with no sample label.
 var SAMPLE_FILE = path.join(DATA_DIR, "sample-data.json");
 var DemoOrders = require(path.join(ROOT, "assets/js/demo-orders.js"));
+var Geo = require("./geo.js");
 var sampleCache = null;
 function sampleState() {
   try { var j = JSON.parse(fs.readFileSync(SAMPLE_FILE, "utf8")); return j && j.on ? j : null; } catch (e) { return null; }
 }
-function sampleSet(base) {
-  if (sampleCache) return sampleCache;
+// The sample orders, customers and payout live in DATA_DIR/sample-db.json, apart from the real database.
+// They are made once; after that the owner can change them like real orders (status, items, notes...) and the
+// changes stay there while Sample data is Inactive, so they come back as they were when it is Active again.
+var SAMPLE_DB = path.join(DATA_DIR, "sample-db.json");
+function sampleMtime() { try { return fs.statSync(SAMPLE_DB).mtimeMs; } catch (e) { return 0; } }
+function sampleFinish(set, base) {
+  set.ids = {};
+  set.orders.forEach(function (o) { set.ids[o.id] = 1; set.ids[o.number] = 1; });
+  set.customers.forEach(function (c) { set.ids[c.id] = 1; });
+  (set.payouts || []).forEach(function (x) { set.ids[x.id] = 1; });
+  set.days = sampleVisits(set.orders, base);
+  set.mtime = sampleMtime();
+  return set;
+}
+function sampleSave(set) {
+  var out = JSON.stringify({ made: set.made || Date.now(), orders: set.orders, customers: set.customers, payouts: set.payouts || [] });
+  fs.writeFileSync(SAMPLE_DB + ".tmp", out);
+  fs.renameSync(SAMPLE_DB + ".tmp", SAMPLE_DB);
+}
+function sampleMake(base) {
   var tmp = { categories: base.categories, products: JSON.parse(JSON.stringify(base.products || [])), settings: base.settings,
     customers: [], orders: [], payouts: [], counters: { order: 1000 } };
   DemoOrders(tmp);
-  // Look like ordinary orders (Rafat: no sample marks); ids stay unique so nothing can be done to them
+  // Look like ordinary orders (Rafat: no sample marks), numbered RV8001 and up
   var idOf = function (kind, n) { return kind + "_" + crypto.createHash("sha1").update("ravelle-sample-" + kind + n).digest("hex").slice(0, 12); };
   var courier = function (x) { return String(x || "").replace(/Pathao/g, "Steadfast"); };
-  var ids = {}, custIds = {};
-  tmp.customers.forEach(function (c, i) { var id = idOf("cus", i); custIds[c.id] = id; c.id = id; ids[id] = 1; });
+  var custIds = {};
+  tmp.customers.forEach(function (c, i) { var id = idOf("cus", i); custIds[c.id] = id; c.id = id; });
   tmp.orders.forEach(function (o, i) {
-    o.id = idOf("ord", i); ids[o.id] = 1;
-    o.number = "RV" + (8000 + i + 1); ids[o.number] = 1;
+    o.id = idOf("ord", i);
+    o.number = "RV" + (8000 + i + 1);
     o.customerId = custIds[o.customerId] || o.customerId;
     delete o.demoSample;
     o.history.forEach(function (h) { h.note = courier(h.note); h.by = courier(h.by); });
   });
-  (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); ids[x.id] = 1; x.courier = courier(x.courier); x.by = "Rafat"; });
-  sampleCache = { orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [], ids: ids, days: sampleVisits(tmp.orders, base) };
+  (tmp.payouts || []).forEach(function (x) { x.id = idOf("pay", 1); x.courier = courier(x.courier); x.by = "Rafat"; });
+  return { made: Date.now(), orders: tmp.orders, customers: tmp.customers, payouts: tmp.payouts || [] };
+}
+function sampleSet(base) {
+  var mt = sampleMtime();
+  if (sampleCache && sampleCache.mtime === mt && mt) return sampleCache;
+  var set = null;
+  if (mt) { try { set = JSON.parse(fs.readFileSync(SAMPLE_DB, "utf8")); } catch (e) { set = null; } }
+  if (!set || !Array.isArray(set.orders)) { set = sampleMake(base); if (set.orders.length) sampleSave(set); }
+  sampleCache = sampleFinish(set, base);
   return sampleCache;
 }
 // Visitors to go with the sample orders (Rafat, 2026-12-23): each day about 2.2-3.2% of visitors order, with
@@ -994,30 +1021,73 @@ function sampleVisits(orders, base) {
     d.lands = lands;
     d.searches = share(Math.round(visits * 0.03), { hoodie: 0.45, jacket: 0.2, trouser: 0.15, "sweat shirt": 0.12, "black hoodie": 0.08 });
     d.noResults = share(Math.round(visits * 0.004), { panjabi: 0.6, "polo shirt": 0.4 });
+    // By place: orders from the customers' districts; visitors, bags and checkouts spread the same way
+    var GEO_D = {}; Geo.districts.forEach(function (x) { GEO_D[x.district.toLowerCase()] = x; });
+    var byPlace = {};
+    list.forEach(function (o) {
+      var c = String(o.customer.city || "").trim(), x = GEO_D[c.toLowerCase()];
+      var key = x ? x.division + "|" + x.district + "|" + (x.district === "Dhaka" ? String(o.customer.area || "") : "") : "Unknown||";
+      byPlace[key] = (byPlace[key] || 0) + 1;
+    });
+    d.geo = {};
+    var keys = Object.keys(byPlace), vLeft = visits, cLeft = d.funnel.cart, kLeft = d.funnel.checkout;
+    keys.forEach(function (key, i) {
+      var f = byPlace[key] / n, last = i === keys.length - 1;
+      var v = last ? vLeft : Math.min(vLeft, Math.round(visits * f * (0.8 + r() * 0.4)));
+      var ca = last ? cLeft : Math.min(cLeft, Math.max(byPlace[key], Math.round(d.funnel.cart * f * (0.8 + r() * 0.4))));
+      var ck = last ? kLeft : Math.min(kLeft, Math.max(byPlace[key], Math.round(d.funnel.checkout * f * (0.8 + r() * 0.4))));
+      vLeft -= v; cLeft -= ca; kLeft -= ck;
+      d.geo[key] = { visits: Math.max(v, byPlace[key]), carts: Math.max(ca, byPlace[key]), checkouts: Math.max(ck, byPlace[key]), orders: byPlace[key] };
+    });
     days[k] = d;
   });
   return days;
 }
 // Real days plus the sample days, added together where both have numbers
+function addUp(x, y) {
+  if (y === undefined) return x;
+  if (x === undefined) return y;
+  if (typeof x === "number") return x + (+y || 0);
+  if (Array.isArray(x)) return x.map(function (v, i) { return v + (y[i] || 0); });
+  if (x && typeof x === "object") { var o = {}; Object.keys(x).concat(Object.keys(y || {})).forEach(function (q) { o[q] = addUp(x[q], (y || {})[q]); }); return o; }
+  return x;
+}
 function mergeStats(real, add) {
   var out = {}, src = (real || {}).days || {};
   Object.keys(src).forEach(function (k) { out[k] = src[k]; });
-  Object.keys(add).forEach(function (k) {
-    var a = add[k], b = out[k];
-    if (!b) { out[k] = a; return; }
-    var m = {};
-    Object.keys(b).concat(Object.keys(a)).forEach(function (key) {
-      var x = b[key], y = a[key];
-      if (y === undefined) m[key] = x;
-      else if (x === undefined) m[key] = y;
-      else if (typeof x === "number") m[key] = x + y;
-      else if (Array.isArray(x)) m[key] = x.map(function (v, i) { return v + (y[i] || 0); });
-      else if (x && typeof x === "object") { var o = {}; Object.keys(x).concat(Object.keys(y)).forEach(function (q) { o[q] = (x[q] || 0) + (y[q] || 0); }); m[key] = o; }
-      else m[key] = x;
-    });
-    out[k] = m;
-  });
+  Object.keys(add).forEach(function (k) { out[k] = out[k] ? addUp(out[k], add[k]) : add[k]; });
   return Object.assign({}, real || {}, { days: out });
+}
+// Changes to sample orders run on a throwaway copy of the store with no email, courier, Pixel/GA, Acore or
+// webhooks, so they never reach anyone and never move real stock. Only the sample orders, customers and payout
+// that come out are kept (in sample-db.json).
+var noop = function () {};
+var sampleCore = null;
+function sampleEngine() {
+  return sampleCore = sampleCore || Core.create({ now: Date.now, random: random, hashPassword: hashPassword, emit: noop, metaEvent: noop, gaEvent: noop,
+    catalogSync: noop, acoreSend: noop, sendEmail: noop, orderSources: orderSources, publicUrl: PUBLIC_URL });
+}
+var SAMPLE_REFUSE = /\/(steadfast|pathao|acore)\b|\/courier/i;
+function sampleWrite(req) {
+  if (!staffToken(req)) return { status: 401, body: { error: "Sign in first." } };
+  var set = sampleSet(db), text = req.path + " " + JSON.stringify(req.body || {});
+  if (SAMPLE_REFUSE.test(req.path)) return { status: 400, body: { error: "Sample orders can't be sent to the courier." } };
+  // One action can't mix sample and real orders (they are kept in different places)
+  var tokens = text.match(/\b(ord|cus|pay)_[0-9a-z]+\b/gi) || [];
+  if (tokens.some(function (t) { return !set.ids[t] && (db.orders.some(function (o) { return o.id === t; }) || db.customers.some(function (c) { return c.id === t; }) || (db.payouts || []).some(function (x) { return x.id === t; })); }))
+    return { status: 400, body: { error: "Tick only sample orders or only real orders for one action." } };
+  var sb = JSON.parse(JSON.stringify(db));
+  sb.orders = JSON.parse(JSON.stringify(set.orders));
+  sb.customers = JSON.parse(JSON.stringify(set.customers));
+  sb.payouts = JSON.parse(JSON.stringify(set.payouts || []));
+  var out = sampleEngine().handle(req, sb);
+  if (out.status < 400 && out.body && (out.body.steadfast || out.body.pathao)) return { status: 400, body: { error: "Sample orders can't be sent to the courier." } };
+  if (out.status < 400) {
+    set.orders = sb.orders; set.customers = sb.customers; set.payouts = sb.payouts || [];
+    sampleSave(set);
+    sampleCache = sampleFinish(set, db);
+  }
+  return out;
 }
 // Does this change name a sample order, customer or payout? (they don't exist in the real data)
 function touchesSample(text) {
@@ -1027,7 +1097,7 @@ function touchesSample(text) {
     return (ids[h] || ids[H]) && !db.orders.some(function (o) { return o.number === H; });
   });
 }
-var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics)$/;
+var SAMPLE_READS = /^\/api\/(orders|customers)(\/[^/]+)?$|^\/api\/(dashboard|analytics|geo)$/;
 function staffToken(req) {
   var a = String((req.headers || {}).authorization || "");
   return !(req.headers || {})["x-api-key"] && /^Bearer\s+\S/i.test(a) && !/^Bearer\s+rk_/i.test(a);
@@ -1053,16 +1123,91 @@ function sampleApi(req, body) {
   if (req.method === "GET") return { status: 200, body: { on: !!st, since: st ? st.at : 0, by: st ? st.by : "", orders: st ? sampleSet(db).orders.length : 0 } };
   if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
   if (user.role !== "owner") return { status: 403, body: { error: "Only the store owner can turn sample data on or off." } };
+  if (body.reset && !body.on && !st) { try { fs.unlinkSync(SAMPLE_DB); } catch (e) {} sampleCache = null; return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } }; }
+  if (body.reset) { try { fs.unlinkSync(SAMPLE_DB); } catch (e) {} sampleCache = null; }
   if (body.on) {
-    sampleCache = null;
     var n = sampleSet(db).orders.length;
     if (!n) return { status: 400, body: { error: "No sample orders could be made: the store needs published hoodie and trouser products." } };
     fs.writeFileSync(SAMPLE_FILE, JSON.stringify({ on: true, at: Date.now(), by: user.name }));
     return { status: 200, body: { on: true, since: Date.now(), by: user.name, orders: n } };
   }
+  // Inactive: hidden, but sample-db.json (with the owner's changes) stays for next time
   try { fs.unlinkSync(SAMPLE_FILE); } catch (e) {}
   sampleCache = null;
   return { status: 200, body: { on: false, since: 0, by: "", orders: 0 } };
+}
+
+// Live visitors (Rafat, 2026-12-23): each open store tab pings /api/live every 20 seconds with its page and bag,
+// and says goodbye when it closes. The server keeps who is on the site now, where they are (from the IP) and how
+// far they got (browsing, bag, checkout, ordered). cPanel can run two copies of the app, so each copy writes its
+// list to DATA_DIR/live/<pid>.json every few seconds and Admin › Live visitors reads all of them.
+var LIVE_DIR = path.join(DATA_DIR, "live"), LIVE_MS = 75e3;
+fs.mkdirSync(LIVE_DIR, { recursive: true });
+var liveNow = {}, liveDirty = false, LIVE_FILE = path.join(LIVE_DIR, process.pid + ".json");
+function liveTouch(sid, ip, patch) {
+  sid = String(sid || "").slice(0, 40);
+  if (!sid) return;
+  var t = Date.now(), x = liveNow[sid];
+  if (!x) {
+    if (Object.keys(liveNow).length > 5000) return;
+    var g = Geo.lookup(ip);
+    x = liveNow[sid] = { sid: sid, first: t, division: g.division, district: g.district, area: g.area, path: "", bag: 0, cart: false, checkout: false, ordered: false };
+  }
+  x.seen = t;
+  Object.keys(patch || {}).forEach(function (k) { if (patch[k] !== undefined) x[k] = patch[k]; });
+  liveDirty = true;
+}
+function liveGone(sid) { var x = liveNow[String(sid || "")]; if (x) { x.seen = Date.now() - LIVE_MS; liveDirty = true; } }
+function liveFlush() {
+  var t = Date.now();
+  Object.keys(liveNow).forEach(function (k) { if (liveNow[k].seen < t - LIVE_MS) delete liveNow[k]; });
+  if (!liveDirty) return;
+  liveDirty = false;
+  try { fs.writeFileSync(LIVE_FILE + ".tmp", JSON.stringify(liveNow)); fs.renameSync(LIVE_FILE + ".tmp", LIVE_FILE); } catch (e) {}
+}
+setInterval(liveFlush, 3000).unref();
+process.on("exit", function () { try { fs.unlinkSync(LIVE_FILE); } catch (e) {} });
+function liveAll() {
+  liveFlush();
+  var t = Date.now(), all = {};
+  try {
+    fs.readdirSync(LIVE_DIR).forEach(function (f) {
+      if (!/^\d+\.json$/.test(f)) return;
+      var full = path.join(LIVE_DIR, f), st = fs.statSync(full);
+      if (st.mtimeMs < t - 10 * 60e3) { if (f !== process.pid + ".json") try { fs.unlinkSync(full); } catch (e) {} return; }
+      var list = {}; try { list = JSON.parse(fs.readFileSync(full, "utf8")); } catch (e) {}
+      Object.keys(list).forEach(function (k) { if (!all[k] || all[k].seen < list[k].seen) all[k] = list[k]; });
+    });
+  } catch (e) {}
+  Object.keys(liveNow).forEach(function (k) { if (!all[k] || all[k].seen < liveNow[k].seen) all[k] = liveNow[k]; });
+  return Object.keys(all).map(function (k) { return all[k]; }).filter(function (x) { return x.seen >= t - LIVE_MS; });
+}
+function stageOf(x) { return x.ordered ? "ordered" : x.checkout || x.path === "checkout" ? "checkout" : x.bag > 0 ? "bag" : "browsing"; }
+// POST /api/live from the store (JSON or a sendBeacon text body): { sid, path, bag, gone }
+function liveApi(req, raw, ip, res) {
+  var b = {};
+  try { b = JSON.parse(raw || "{}") || {}; } catch (e) {}
+  if (b.gone) liveGone(b.sid);
+  else {
+    var pth = String(b.path || "").slice(0, 80);
+    liveTouch(b.sid, ip, { path: pth, bag: Math.max(0, Math.min(99, parseInt(b.bag, 10) || 0)), src: String(b.src || "").slice(0, 40) || undefined, dev: String(b.dev || "").slice(0, 20) || undefined });
+    var x = liveNow[String(b.sid || "").slice(0, 40)];
+    if (x && x.bag > 0) x.cart = true;
+    if (x && pth === "checkout") x.checkout = true;
+    if (x && pth === "order") x.ordered = true;
+  }
+  res.writeHead(204); res.end();
+}
+// GET /api/live: staff who can see the dashboard
+function liveReport(req) {
+  var me = core.handle({ method: "GET", path: "/api/auth/me", query: {}, body: {}, headers: req.headers }, db);
+  if (me.status !== 200) return me;
+  if ((me.body.areas || []).indexOf("dashboard") < 0) return { status: 403, body: { error: "Your role can't open this." } };
+  var t = Date.now();
+  var list = liveAll().map(function (x) {
+    return { division: x.division, district: x.district, area: x.area, page: x.path, stage: stageOf(x), bag: x.bag, src: x.src || "", dev: x.dev || "", since: x.first, seen: x.seen };
+  }).sort(function (a, b) { return a.since - b.since; });
+  return { status: 200, body: { at: t, visitors: list, source: Geo.source } };
 }
 
 function run(req) {
@@ -1165,20 +1310,33 @@ function api(req, res, u, p) {
     var bk = /^\/api\/payments\/bkash\/callback\/([\w-]+)$/.exec(p);
     if (bk) return bkashCallback(bk[1], Object.fromEntries(u.searchParams), res);
 
+    if (p === "/api/live" && req.method === "POST") return liveApi(req, raw, ip, res);
+    if (p === "/api/live" && req.method === "GET") { var lr; try { lr = liveReport(req); } catch (e) { console.error(e); lr = { status: 500, body: { error: "Something went wrong on the server." } }; } return sendJson(res, lr.status, lr.body); }
+    var geoOf = (p === "/api/track" || p === "/api/orders") && req.method === "POST" ? Geo.lookup(ip) : null;
+    if (p === "/api/track" && req.method === "POST" && body && body.sid) {
+      var tt = String(body.type || "");
+      liveTouch(body.sid, ip, tt === "cart" ? { cart: true } : tt === "checkout" || tt === "payment" ? { checkout: true } : {});
+    }
     if (p === "/api/sample-data") {
       var so;
       try { so = withLock(function () { refreshDb(); return sampleApi(req, body); }); } catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
       return sendJson(res, so.status, so.body);
     }
-    if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) return sendJson(res, 400, { error: "This is sample data, so it can't be changed, sent to the courier or deleted. Set Settings \u203a Sample data to Inactive to remove it." });
+    if (req.method !== "GET" && sampleState() && touchesSample(p + " " + JSON.stringify(body || {}))) {
+      var sw;
+      try { sw = withLock(function () { refreshDb(); return sampleWrite({ method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: body, headers: req.headers, ip: ip }); }); }
+      catch (e) { console.error(e); return sendJson(res, 500, { error: "Something went wrong on the server." }); }
+      return sendJson(res, sw.status, sw.body);
+    }
     var query = Object.fromEntries(u.searchParams);
-    var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip }); };
+    var out, call = function () { return run({ method: req.method, path: p, query: query, body: body, headers: req.headers, ip: ip, geo: geoOf }); };
     try {
       out = call();
     } catch (e) {
       console.error(e);
       return sendJson(res, 500, { error: "Something went wrong on the server." });
     }
+    if (p === "/api/orders" && req.method === "POST" && out.status === 201 && body.meta && body.meta.sid) liveTouch(body.meta.sid, ip, { ordered: true, checkout: true, cart: true });
     // Pathao: the core checked the request; the server now talks to Pathao and answers when it hears back
     if (out.status < 400 && out.body && out.body.pathao && out.body.pathao.op) return pathaoJob(out.body.pathao, req, res);
     if (out.status < 400 && out.body && out.body.steadfast && out.body.steadfast.op) return steadfastJob(out.body.steadfast, req, res);

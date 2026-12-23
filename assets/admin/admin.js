@@ -2834,8 +2834,9 @@
     const st = s.store;
     const f = (group, k, label, hint, ph) => `<label class="field"><span>${label}</span><input class="input" data-g="${group}" name="${k}" value="${esc((s[group] || {})[k] || "")}" placeholder="${esc(ph || "")}">${hint ? `<small>${hint}</small>` : ""}</label>`;
     view.innerHTML = `<div class="head"><div><h1 class="h1">Settings</h1><p class="muted">Store details, legal numbers, delivery, payments and chat.</p></div></div>
-      ${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<div class="card" id="sampleCard" style="margin-bottom:16px"><h2 class="h2">Sample data</h2><p class="muted small" style="margin:0 0 10px">Active: sample orders, customers and sales are added to Orders, Customers, Dashboard and Analytics. Inactive: they are all gone and only your real data is left.</p>
-        <div class="tabs"><button type="button" class="tab${sample.on ? " is-on" : ""}" data-sample="1">Active</button><button type="button" class="tab${sample.on ? "" : " is-on"}" data-sample="0">Inactive</button></div></div>` : ""}
+      ${me.role === "owner" && window.Ravelle.mode !== "demo" ? `<div class="card" id="sampleCard" style="margin-bottom:16px"><h2 class="h2">Sample data</h2><p class="muted small" style="margin:0 0 10px">Active: sample orders, customers and sales are added to Orders, Customers, Dashboard and Analytics, and you can change them like real orders. Inactive: they are hidden and only your real data is left. Your changes to them are kept for the next time you make it Active.</p>
+        <div class="flex" style="gap:12px;flex-wrap:wrap;align-items:center"><div class="tabs"><button type="button" class="tab${sample.on ? " is-on" : ""}" data-sample="1">Active</button><button type="button" class="tab${sample.on ? "" : " is-on"}" data-sample="0">Inactive</button></div>
+        <button type="button" class="btn btn--ghost btn--sm" data-sample-reset>Reset sample orders</button></div></div>` : ""}
       <form class="stack" id="setForm">
         <div class="card"><h2 class="h2">Store and legal details</h2><p class="muted small" style="margin:0">Shown on About us, Contact us, the footer and invoices. SSLCOMMERZ asks for the trade license, TIN and DBID to be on your site.</p>
           <div class="row row--2">${f("store", "name", "Store name")}${f("store", "legalName", "Registered business name")}</div>
@@ -2869,7 +2870,14 @@
     $("#zones").addEventListener("input", (e) => { const el = e.target.closest("[data-z]"); if (el) zones[+el.dataset.z][el.dataset.f] = el.value; });
     $("#zones").addEventListener("click", (e) => { const b = e.target.closest("[data-rmz]"); if (b) { zones.splice(+b.dataset.rmz, 1); drawZones(); } });
     $("#addZone").onclick = () => { zones.push({ name: "", fee: 0, days: "" }); drawZones(); };
-    if ($("#sampleCard")) $("#sampleCard").onclick = (e) => { const b = e.target.closest("[data-sample]"); if (b && (b.dataset.sample === "1") !== !!sample.on) setSample(b.dataset.sample === "1"); };
+    if ($("#sampleCard")) $("#sampleCard").onclick = async (e) => {
+      if (e.target.closest("[data-sample-reset]")) {
+        if (!(await confirmBox("Reset sample orders?", "Every change you made to the sample orders is undone and they go back to how they started. Your real orders aren't touched.", "Reset", true))) return;
+        try { sample = await api("POST", "/api/sample-data", { on: !!sample.on, reset: true }); toast("Sample orders reset"); refreshCounts(); } catch (err) { fail(err); }
+        return;
+      }
+      const b = e.target.closest("[data-sample]"); if (b && (b.dataset.sample === "1") !== !!sample.on) setSample(b.dataset.sample === "1");
+    };
     $("#setForm").onsubmit = async (e) => {
       e.preventDefault();
       const out = { store: {}, social: {}, seo: {}, chat: {} };
@@ -3695,11 +3703,83 @@
     };
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Live visitors: who is on the store now, and visitors by division / district / area
+  // ---------------------------------------------------------------------------
+  let liveRange = 0, liveLevel = "district";
+  async function viewLive() {
+    setTitle("Live visitors");
+    if (window.Ravelle.mode === "demo") { view.innerHTML = `<div class="head"><div><h1 class="h1">Live visitors</h1></div></div><p class="empty">Live visitors work on the live store (Node server), not in this browser demo.</p>`; return; }
+    const RANGES = [[0, "Live now"], [1, "Today"], [7, "7 days"], [30, "30 days"]];
+    const LEVELS = [["division", "Division"], ["district", "District"], ["area", "Area"]];
+    view.innerHTML = `<div class="head"><div><h1 class="h1">Live visitors</h1><p class="muted">Who is on the store right now and how far they got, by division, district and area. Updates by itself.</p></div>
+      <div class="tabs" id="lvRange">${RANGES.map(([d, l]) => `<button class="tab${d === liveRange ? " is-on" : ""}" data-d="${d}">${l}</button>`).join("")}</div></div>
+      <div id="lvBody"><p class="muted">Loading…</p></div>`;
+    $("#lvRange").onclick = (e) => { const b = e.target.closest("[data-d]"); if (b) { liveRange = +b.dataset.d; viewLive(); } };
+    let alive = true, timer = null;
+    cleanup = () => { alive = false; clearTimeout(timer); };
+    const STAGE = { browsing: "Browsing", bag: "Item in bag", checkout: "At checkout", ordered: "Ordered" };
+    const PILL = { browsing: "", bag: "pill--pending", checkout: "pill--pending", ordered: "pill--paid" };
+    const placeOf = (x) => liveLevel === "division" ? (x.division || "Unknown") : liveLevel === "district" ? (x.district ? x.district + ", " + x.division : x.division || "Unknown") : (x.area ? x.area + ", " + x.district : x.district ? x.district + " (area unknown)" : x.division || "Unknown");
+    const mins = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; };
+    async function load() {
+      if (!alive) return;
+      let live, today, range;
+      try {
+        [live, today, range] = await Promise.all([api("GET", "/api/live"), api("GET", "/api/geo?days=1"), liveRange > 1 ? api("GET", "/api/geo?days=" + liveRange) : null]);
+      } catch (err) { if (alive) { $("#lvBody").innerHTML = `<p class="empty">${esc(err.message)}</p>`; timer = setTimeout(load, 15000); } return; }
+      if (!alive) return;
+      const v = live.visitors, n = (st) => v.filter((x) => x.stage === st).length;
+      const sum = (list, f) => list.reduce((a, x) => a + (x[f] || 0), 0);
+      const tp = today.places, tVisits = sum(tp, "visits"), tCarts = sum(tp, "carts"), tCheck = sum(tp, "checkouts"), tOrders = sum(tp, "orders");
+      const kpi = (label, value, note) => `<div class="kpi"><span class="kpi__label">${label}</span><span class="kpi__value">${int(value)}</span>${note ? `<span class="kpi__delta">${note}</span>` : ""}</div>`;
+      // Rows by place
+      const rows = {};
+      const row = (key) => rows[key] = rows[key] || { place: key, online: 0, browsing: 0, bag: 0, checkout: 0, ordered: 0, visits: 0, carts: 0, checkouts: 0, orders: 0 };
+      v.forEach((x) => { const r = row(placeOf(x)); r.online++; r[x.stage]++; });
+      const hist = liveRange === 0 ? [] : liveRange === 1 ? tp : range.places;
+      hist.forEach((x) => { const r = row(placeOf(x)); r.visits += x.visits; r.carts += x.carts; r.checkouts += x.checkouts; r.orders += x.orders; });
+      const list = Object.values(rows).sort((a, b) => liveRange === 0 ? b.online - a.online : (b.visits - a.visits) || (b.online - a.online));
+      const head = liveRange === 0
+        ? `<tr><th>${LEVELS.find((l) => l[0] === liveLevel)[1]}</th><th class="num">Online now</th><th class="num">Browsing</th><th class="num">Item in bag</th><th class="num">At checkout</th><th class="num">Just ordered</th></tr>`
+        : `<tr><th>${LEVELS.find((l) => l[0] === liveLevel)[1]}</th><th class="num">Online now</th><th class="num">Visitors</th><th class="num">Added to bag</th><th class="num">Started checkout</th><th class="num">Ordered</th><th class="num">Dropped</th><th class="num">Left without adding</th><th class="num">Conversion</th></tr>`;
+      const body = list.length ? list.map((r) => liveRange === 0
+        ? `<tr><td>${esc(r.place)}</td><td class="num"><b>${int(r.online)}</b></td><td class="num">${int(r.browsing)}</td><td class="num">${int(r.bag)}</td><td class="num">${int(r.checkout)}</td><td class="num">${int(r.ordered)}</td></tr>`
+        : `<tr><td>${esc(r.place)}</td><td class="num">${r.online ? `<b>${int(r.online)}</b>` : "0"}</td><td class="num">${int(r.visits)}</td><td class="num">${int(r.carts)}</td><td class="num">${int(r.checkouts)}</td><td class="num"><b>${int(r.orders)}</b></td><td class="num">${int(Math.max(0, r.carts - r.orders))}</td><td class="num">${int(Math.max(0, r.visits - r.carts))}</td><td class="num">${r.visits ? (r.orders / r.visits * 100).toFixed(1) + "%" : "—"}</td></tr>`).join("")
+        : `<tr><td colspan="9" class="muted">${liveRange === 0 ? "Nobody is on the store right now." : "No visitors in this period yet."}</td></tr>`;
+      $("#lvBody").innerHTML = `
+        <div class="kpis">
+          ${kpi("Online now", v.length, "On the store in the last minute")}
+          ${kpi("Browsing", n("browsing"))}
+          ${kpi("Item in bag", n("bag"), "Have something in the bag now")}
+          ${kpi("At checkout", n("checkout"))}
+          ${kpi("Ordered today", tOrders, tVisits ? (tOrders / tVisits * 100).toFixed(1) + "% of today's visitors" : "")}
+          ${kpi("Dropped today", Math.max(0, tCarts - tOrders), "Added to bag, didn't order")}
+          ${kpi("Left the site today", Math.max(0, tVisits - v.length), int(tVisits) + " visitors today · " + int(tCheck) + " started checkout")}
+        </div>
+        <div class="card" style="margin-top:16px;padding:0">
+          <div class="flex" style="justify-content:space-between;padding:14px 16px;flex-wrap:wrap;gap:10px"><h2 class="h2" style="margin:0">By ${LEVELS.find((l) => l[0] === liveLevel)[1].toLowerCase()} · ${esc(RANGES.find((r) => r[0] === liveRange)[1])}</h2>
+            <div class="tabs" id="lvLevel">${LEVELS.map(([k, l]) => `<button class="tab${k === liveLevel ? " is-on" : ""}" data-l="${k}">${l}</button>`).join("")}</div></div>
+          <div class="table-wrap"><table class="t"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+        </div>
+        <div class="card" style="margin-top:16px;padding:0">
+          <h2 class="h2" style="margin:0;padding:14px 16px">On the store now (${int(v.length)})</h2>
+          <div class="table-wrap"><table class="t"><thead><tr><th>Where</th><th>Page</th><th>Stage</th><th class="num">Bag</th><th>Came from</th><th>Device</th><th>On site for</th></tr></thead><tbody>
+            ${v.length ? v.slice().reverse().slice(0, 200).map((x) => `<tr><td>${esc([x.area, x.district, x.division].filter(Boolean).join(", ") || "Unknown")}</td><td>${esc(x.page || "home")}</td><td><span class="pill ${PILL[x.stage]}">${STAGE[x.stage]}</span></td><td class="num">${int(x.bag)}</td><td>${esc(x.src || "—")}</td><td>${esc(x.dev || "—")}</td><td>${mins(x.since)}</td></tr>`).join("") : `<tr><td colspan="7" class="muted">Nobody is on the store right now.</td></tr>`}
+          </tbody></table></div>
+        </div>
+        <p class="muted small" style="margin-top:12px">Place comes from each visitor's internet connection, so it is a close guess: people on mobile data often show up in Dhaka, where their operator's network is. "Dropped" means they added to the bag but didn't order. IP location by <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>.</p>`;
+      $("#lvLevel").onclick = (e) => { const b = e.target.closest("[data-l]"); if (b) { liveLevel = b.dataset.l; clearTimeout(timer); load(); } };
+      timer = setTimeout(load, liveRange === 0 ? 5000 : 20000);
+    }
+    load();
+  }
   // ---------------------------------------------------------------------------
   // Shell: sidebar, router, sign in
   // ---------------------------------------------------------------------------
   const NAV = [
-    ["", [["dashboard", "Dashboard", "dashboard"], ["analytics", "Analytics", "dashboard"]]],
+    ["", [["dashboard", "Dashboard", "dashboard"], ["analytics", "Analytics", "dashboard"], ["live", "Live visitors", "dashboard"]]],
     ["Sales", [["orders", "Orders", "orders"], ["carts", "Abandoned carts", "orders"], ["customers", "Customers", "customers"], ["subscribers", "Subscribers", "customers"], ["coupons", "Coupons & offers", "coupons"]]],
     ["Catalog", [["products", "Products", "products"], ["stock", "Stock", "products"], ["bulk", "Bulk edit", "products"], ["categories", "Categories", "catalog"], ["variations", "Variations", "catalog"], ["sizecharts", "Size charts", "catalog"], ["labels", "Price tags", "products"]]],
     ["Website", [["pages", "Pages", "content"], ["menus", "Menus", "content"], ["layout", "Header & footer", "settings"], ["tracking", "Pixel & Analytics", "settings"], ["popup", "Popup banner", "content"], ["media", "Media library", "content"]]],
@@ -3745,7 +3825,7 @@
   function notFound() { view.innerHTML = `<p class="empty">That page doesn't exist. <a href="#/dashboard">Go to the dashboard</a></p>`; }
 
   const ROUTES = [
-    [/^dashboard$/, viewDashboard, "dashboard"], [/^analytics$/, viewAnalytics, "dashboard"], [/^layout$/, viewLayout, "settings"], [/^tracking$/, viewTracking, "settings"], [/^popup$/, viewPopup, "content"],
+    [/^dashboard$/, viewDashboard, "dashboard"], [/^analytics$/, viewAnalytics, "dashboard"], [/^live$/, viewLive, "dashboard"], [/^layout$/, viewLayout, "settings"], [/^tracking$/, viewTracking, "settings"], [/^popup$/, viewPopup, "content"],
     [/^orders$/, viewOrders, "orders"], [/^orders\/([^/]+)\/invoice$/, viewInvoice, "orders"], [/^orders\/([^/]+)\/courier-invoice$/, viewCourierInvoice, "orders"], [/^invoices$/, viewInvoices, "orders"], [/^orders\/([^/]+)$/, viewOrder, "orders"],
     [/^customers$/, viewCustomers, "customers"], [/^customers\/([^/]+)$/, viewCustomer, "customers"], [/^subscribers$/, viewSubscribers, "customers"],
     [/^coupons$/, viewCoupons, "coupons"], [/^franchise$/, viewFranchise, "franchise"], [/^carts$/, viewCarts, "orders"], [/^email$/, viewEmail, "settings"],
