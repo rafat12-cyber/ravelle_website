@@ -1214,7 +1214,7 @@ function run(req) {
   var out = withLock(function () {
     refreshDb();
     var before = {};
-    if (req.method !== "GET") db.orders.forEach(function (x) { before[x.id] = x.updatedAt; });
+    db.orders.forEach(function (x) { before[x.id] = x.updatedAt; });
     var showSample = req.method === "GET" && !req.internal && SAMPLE_READS.test(String(req.path || "")) && staffToken(req) && sampleState();
     var o = core.handle(req, showSample ? withSample(db) : db);
     if (o.changed && o.status < 400) {
