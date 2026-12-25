@@ -90,6 +90,13 @@ async function main() {
   assert.equal(r.status, 401, "wrong token");
   r = await call("POST", "/api/steadfast/webhook", { notification_type: "tracking_update", consignment_id: 9001, invoice: order.number, tracking_message: "Parcel reached Mirpur hub", updated_at: "2026-12-21 10:00:00" }, "tok_abc123");
   assert.equal(r.status, 200);
+  r = await call("GET", "/api/orders/" + order.number, null, token);
+  assert.equal(r.body.order.status, "shipped", "a tracking step moves a processing order to shipped");
+  // By hand: any status, also while the courier has the parcel
+  r = await call("PATCH", "/api/orders/" + order.number, { status: "processing", note: "Set by hand" }, token);
+  assert.equal(r.status, 200); assert.equal(r.body.order.status, "processing");
+  r = await call("PATCH", "/api/orders/" + order.number, { status: "shipped" }, token);
+  assert.equal(r.body.order.status, "shipped");
   r = await call("POST", "/api/steadfast/webhook", { notification_type: "delivery_status", consignment_id: 9001, invoice: order.number, status: "delivered", cod_amount: order.total - 50, delivery_charge: 60, tracking_message: "Delivered", updated_at: "2026-12-21 15:00:00" }, "tok_abc123");
   assert.equal(r.status, 200);
   r = await call("GET", "/api/orders/" + order.number, null, token);
@@ -98,7 +105,7 @@ async function main() {
   assert.ok(o.history.some(function (h) { return /Mirpur hub/.test(h.note) && h.public === "Parcel reached Mirpur hub"; }), "tracking step on the order and on Track order");
   r = await call("POST", "/api/steadfast/webhook", { notification_type: "delivery_status", consignment_id: 9001, invoice: order.number, status: "delivered", cod_amount: order.total - 50, delivery_charge: 60, updated_at: "2026-12-21 15:00:00" }, "tok_abc123");
   assert.ok(r.status === 200, "a repeat is accepted");
-  console.log("✓ Steadfast webhook: token required, tracking steps, delivered with the cash collected");
+  console.log("✓ Steadfast webhook: token required, tracking step → shipped, status by hand, delivered with the cash collected");
 
   // Courier payments: Steadfast's own balance and payouts
   r = await call("GET", "/api/analytics?days=30", null, token);

@@ -97,6 +97,12 @@ async function main() {
   var cancelMe = demo.filter(function (o) { return o.status === "pending" && o.id !== target.id; })[0];
   assert.strictEqual((await call("PATCH", "/api/orders/" + cancelMe.id, { status: "cancelled" }, token)).status, 200);
   assert.strictEqual((await call("GET", "/api/orders?status=pending", null, token)).body.total, pendBefore - 1, "counts follow the change");
+  // every status by hand on a sample order: processing → shipped → delivered → returned
+  var walk = demo.filter(function (o) { return o.id !== target.id && o.id !== cancelMe.id && o.status !== "partial_return"; })[0];
+  for (const st of ["processing", "shipped", "delivered", "returned", "shipped"]) {
+    var w = await call("PATCH", "/api/orders/" + walk.id, { status: st }, token);
+    assert.strictEqual(w.status, 200, st + " " + JSON.stringify(w.body)); assert.strictEqual(w.body.order.status, st);
+  }
   assert.ok(fs.existsSync(path.join(dir, "sample-db.json")), "changes kept apart from the real database");
 
   // a real order still works while sample data is active
