@@ -69,6 +69,9 @@ async function main() {
   numbers.forEach(function (n) { assert.ok(db.orders.some(function (o) { return o.number === n; }), n + " saved"); });
   var log = fs.readFileSync(path.join(dir, "orders-log.jsonl"), "utf8").trim().split("\n");
   assert.ok(log.length >= 6, "every new order is in the order log");
+  for (var g = 0; g < 4; g++) await call(A, "GET", "/api/health");
+  await wait(300);
+  assert.equal(fs.readFileSync(path.join(dir, "orders-log.jsonl"), "utf8").trim().split("\n").length, log.length, "reads don't add unchanged orders to the log again");
   console.log("✓ two app copies on one database keep every order (" + numbers.join(", ") + ")");
 
   // Simulate the old bug: an older copy of the database (no orders) is written over db.json
