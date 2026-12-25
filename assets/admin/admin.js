@@ -113,6 +113,8 @@
   }
   const pill = (s) => `<span class="pill pill--${esc(s)}">${esc(human(s))}</span>`;
   const STATUSES = ["pending", "confirmed", "hold", "processing", "shipped", "delivered", "partial_return", "cancelled", "returned"];
+  // Statuses the Orders list can set by hand (Partly returned needs the returned items, so it is set on the order page)
+  const SET_STATUSES = STATUSES.filter((s) => s !== "partial_return");
   const PAY_STATUSES = ["unpaid", "paid", "refunded", "failed"];
   const PAY_LABEL = { cod: "Cash on delivery", sslcommerz: "SSLCOMMERZ", bkash: "bKash", nagad: "Nagad" };
 
@@ -534,7 +536,8 @@
       <div class="tabs" id="ordTabs"></div>
       <div class="toolbar"><div class="flex ord-act"><select class="input" id="ordAct" aria-label="Action for ticked orders"><option value="">Action…</option>
           <option value="confirmed">Confirm</option><option value="hold">Hold</option><option value="cancelled">Cancel</option><option value="steadfast">Send to Steadfast</option>
-          <option value="courier">Courier invoice</option><option value="order">Order invoice</option>${me.orderTrash ? `<option value="trash">Move to trash</option>` : ""}</select>
+          <option value="courier">Courier invoice</option><option value="order">Order invoice</option>${me.orderTrash ? `<option value="trash">Move to trash</option>` : ""}
+          <optgroup label="Change status to">${SET_STATUSES.map((s) => `<option value="set:${s}">${human(s)}</option>`).join("")}</optgroup></select>
           <button class="btn btn--dark" type="button" id="ordApply">Apply</button><small class="muted" id="ordSelN">Tick orders first</small></div>
         <div class="ord-search"><input class="input" id="ordQ" placeholder="Search order, name or phone" value="${esc(state.q)}"></div>
         <label class="flex small muted">From <input class="input input--sm" type="date" id="ordFrom"></label><label class="flex small muted">To <input class="input input--sm" type="date" id="ordTo"></label></div>
@@ -613,6 +616,7 @@
       if (act === "pathao") return bulkPathao(sel);
       if (act === "steadfast") return bulkSteadfast(sel);
       if (act === "trash") return bulkTrash(sel);
+      if (act.indexOf("set:") === 0) return setStatusBy(sel, act.slice(4));
       listStatus(sel, act);
     };
     const bulkPathao = async (sel) => {
@@ -667,6 +671,28 @@
         for (const o of ok) { try { await api("PATCH", "/api/orders/" + o.number, Object.assign({ status: s, note: f.note, notifyCustomer: !!f.notifyCustomer }, s === "cancelled" && f.fake ? { fake: true } : {})); done++; } catch (err) { bad.push(o.number + ": " + err.message); } }
         closeModal(); picked.clear();
         toast(bad.length ? done + " done. Not changed: " + bad.join("; ") : (done === 1 ? ok[0].number + " " + L[1] : done + " orders " + L[1]), !!bad.length);
+        load(); refreshCounts();
+      };
+    };
+    // Change status by hand: any status, also for orders the courier has. Courier updates keep coming in and change it again.
+    const setStatusBy = (orders, s) => {
+      const ok = orders.filter((o) => o.status !== s), skip = orders.length - ok.length;
+      if (!ok.length) return toast(orders.length > 1 ? "These orders are already " + human(s) + "." : "This order is already " + human(s) + ".", true);
+      const names = ok.length === 1 ? "order " + ok[0].number : ok.length + " orders";
+      const courier = ok.filter((o) => (o.steadfast && o.steadfast.consignmentId) || (o.pathao && o.pathao.consignmentId)).length;
+      const bad = s === "cancelled" || s === "returned";
+      const body = modal("Mark " + names + " as " + human(s) + "?", `<form class="stack" id="ssForm">
+        <p class="muted" style="margin:0">${ok.length > 1 ? esc(ok.map((o) => o.number).join(", ")) + "." : ""}${bad ? " The items go back into stock." : ""}${s === "delivered" ? " Cash on delivery orders stay unpaid until you mark the payment." : ""}${courier ? ` ${courier === 1 && ok.length === 1 ? "This order is" : courier + " of these are"} with the courier: this changes the status here only. New courier updates still change it by themselves.` : ""}${skip ? ` ${skip} already ${human(s)}, skipped.` : ""}</p>
+        <label class="field"><span>Note (optional)</span><input class="input" name="note" maxlength="300"></label>
+        <label class="check"><input type="checkbox" name="notifyCustomer"> Show this note to the customer on the order tracking page</label>
+        <div class="modal__foot"><button class="btn btn--ghost" type="button" data-modal-close>Back</button><button class="btn ${bad ? "btn--danger" : "btn--dark"}" type="submit">Mark as ${esc(human(s))}${ok.length > 1 ? " (" + ok.length + ")" : ""}</button></div></form>`);
+      $("#ssForm", body).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = formData(e.target), btn = $("button[type=submit]", e.target); busy(btn, true);
+        let done = 0; const fails = [];
+        for (const o of ok) { try { await api("PATCH", "/api/orders/" + o.number, { status: s, note: f.note, notifyCustomer: !!f.notifyCustomer }); done++; } catch (err) { fails.push(o.number + ": " + err.message); } }
+        closeModal(); picked.clear();
+        toast(fails.length ? done + " changed. Not changed: " + fails.join("; ") : (done === 1 ? ok[0].number + " is now " + human(s) : done + " orders are now " + human(s)), !!fails.length);
         load(); refreshCounts();
       };
     };
@@ -761,7 +787,7 @@
             <div><a href="#/products/${esc(it.productId)}"><b>${esc(it.name)}</b></a><small>${esc(optText(it.options))} · SKU ${esc(it.sku)}</small><small>${it.qty} × ${taka(it.price)}</small>${retOf(it) ? `<small style="color:var(--danger)">Returned: ${retOf(it)} of ${it.qty}</small>` : ""}</div><b class="num">${taka(it.lineTotal)}</b></div>`).join("")}</div>
             <div class="totals"><div><span>Subtotal</span><span class="num">${taka(o.subtotal)}</span></div>${o.discount ? `<div><span>Discount${o.coupon ? " (" + esc(o.coupon) + ")" : ""}</span><span class="num">−${taka(o.discount)}</span></div>` : ""}
               <div><span>Delivery${o.shippingZone ? " · " + esc(o.shippingZone.name) : ""}</span><span class="num">${o.shipping ? taka(o.shipping) : "Free"}</span></div><div class="grand"><span>Total</span><span class="num">${taka(o.total)}</span></div>${o.returnedValue ? `<div style="color:var(--danger)"><span>Returned items</span><span class="num">−${taka(o.returnedValue)}</span></div><div><span>Kept by customer</span><span class="num">${taka(o.total - o.returnedValue)}</span></div>` : ""}${o.collected != null ? `<div><span>Cash collected by courier</span><span class="num">${taka(o.collected)}</span></div>` : ""}</div>
-            ${onCourier && o.status !== "cancelled" ? `<p class="muted small" style="margin:10px 0 0">With the courier: the order can't be edited any more. Status updates from Pathao change it here by themselves.</p>` : ""}</div>
+            ${onCourier && o.status !== "cancelled" ? `<p class="muted small" style="margin:10px 0 0">With the courier: the order can't be edited any more. Status updates from the courier change it here by themselves, and you can still set the status below by hand.</p>` : ""}</div>
           <div class="card"><h2 class="h2">Update order</h2>
             <form class="stack" id="ordForm">
               <div class="row row--3"><label class="field"><span>Order status</span><select class="input" name="status">${STATUSES.map((s) => `<option value="${s}"${s === o.status ? " selected" : ""}>${human(s)}</option>`).join("")}</select></label>

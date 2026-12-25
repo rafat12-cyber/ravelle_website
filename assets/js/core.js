@@ -2522,6 +2522,9 @@
     });
     // Steadfast's delivery statuses → the order's status here
     var SF_STATUS = { delivered: "delivered", partial_delivered: "partial_return", cancelled: "returned" };
+    // Steadfast statuses that mean the parcel is on its way; they move a processing order to shipped
+    var SF_SHIPPED = ["pending", "delivered_approval_pending", "partial_delivered_approval_pending", "cancelled_approval_pending", "unknown_approval_pending"];
+    function SF_MOVING(o) { return ["pending", "confirmed", "hold", "processing"].indexOf(o.status) > -1; }
     var SF_PUBLIC = { in_review: "Handed to the courier", pending: "With the courier", hold: "On hold at the courier", delivered: "Delivered", partial_delivered: "Partly delivered",
       cancelled: "Delivery cancelled. The parcel is coming back to us.", delivered_approval_pending: "Delivered", partial_delivered_approval_pending: "Partly delivered" };
     route("POST", "/api/internal/steadfast", "internal", function (c) {
@@ -2541,8 +2544,10 @@
       if (type === "tracking_update") {
         parts.push("Steadfast: " + (str(b.tracking_message, 200) || "tracking update"));
         pub = str(b.tracking_message, 200);
+        // The courier is moving the parcel: a packed order counts as shipped
+        if (SF_MOVING(o) && setStatus(c, o, "shipped")) { parts.push("Status: shipped"); statusEmail(db, o); }
       } else if (type === "delivery_status") {
-        var st = str(b.status, 60).toLowerCase().replace(/[\s-]+/g, "_"), mapped = SF_STATUS[st];
+        var st = str(b.status, 60).toLowerCase().replace(/[\s-]+/g, "_"), mapped = SF_STATUS[st] || (SF_SHIPPED.indexOf(st) > -1 && SF_MOVING(o) ? "shipped" : null);
         o.steadfast.status = st;
         if (b.delivery_charge !== undefined) o.steadfast.fee = num(b.delivery_charge, o.steadfast.fee || 0);
         parts.push("Steadfast: " + st.replace(/_/g, " "));
